@@ -9,10 +9,11 @@
 - Автосохранение в локальном хранилище браузера/WebView.
 - Импорт JSON и экспорт JSON/SVG.
 - PWA-кэш для повторного открытия без сети после первой загрузки.
-- C++17 geometry core с CLI и отдельными тестами.
+- C++17 geometry core с CLI, release-safe unit tests и CLI smoke test.
+- Vitest unit tests и Playwright browser interaction tests.
 
 ## Требования
-Node.js 20+, npm. Для desktop-сборки — Rust stable и системные зависимости Tauri 2. Для C++ — CMake 3.16+ и компилятор C++17.
+Node.js 20.19+ (или 22.12+), npm. Для desktop-сборки — Rust stable и системные зависимости Tauri 2. Для C++ — CMake 3.16+ и компилятор C++17.
 
 ## Браузерный запуск
 ~~~bash
@@ -33,6 +34,9 @@ npm run tauri:build
 ~~~bash
 npm run native:build
 npm run native:test
+npm run test:unit
+npm run build
+npm run test:e2e
 ./native/build/fallmuz-core 10 20 300 180
 ~~~
 
@@ -52,6 +56,7 @@ npm run native:test
 - src/ — интерфейс Svelte 5 и модель доски.
 - src-tauri/ — минимальная Tauri 2 оболочка.
 - native/ — независимое ядро геометрии C++17.
-- .github/workflows/ci.yml — сборка интерфейса и C++ тесты.
+- tests/ — unit и Playwright browser tests.
+- .github/workflows/ci.yml — frontend, browser, C++ и Tauri desktop-crate проверки.
 
 Приложение не требует аккаунта, API-ключей или серверной базы данных. Данные хранятся локально; перенос между устройствами — через JSON.

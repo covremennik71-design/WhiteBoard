@@ -1,13 +1,84 @@
 #include "fallmuz/geometry.hpp"
-#include <cassert>
+
 #include <cmath>
+#include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
-int main(){
- auto a=fallmuz::bounds({10,20,30,40});assert(a.left==10&&a.top==20&&a.width==30&&a.height==40);
- auto b=fallmuz::bounds({40,60,-30,-40});assert(b.left==10&&b.top==20&&b.width==30&&b.height==40);
- auto c=fallmuz::union_bounds({{0,0,10,10},{20,-5,5,20}});assert(c.left==0&&c.top==-5&&c.right==25&&c.bottom==15&&c.width==25&&c.height==20);
- auto empty=fallmuz::union_bounds({});assert(empty.width==0&&empty.height==0);
- bool rejected=false;try{(void)fallmuz::bounds({0,0,std::nan(""),1});}catch(const std::invalid_argument&){rejected=true;}assert(rejected);
- auto svg=fallmuz::svg_rect({1,2,3,4},"#e52d3d");assert(svg.find("<rect")!=std::string::npos&&svg.find("#e52d3d")!=std::string::npos);
+#include <vector>
+
+namespace {
+int failures = 0;
+
+void check(bool condition, const char* expression, int line) {
+    if (!condition) {
+        std::cerr << "FAIL line " << line << ": " << expression << "\n";
+        ++failures;
+    }
+}
+bool near(double actual, double expected) {
+    return std::abs(actual - expected) < 1e-9;
+}
+#define CHECK(expression) check((expression), #expression, __LINE__)
+}
+
+int main() {
+    const auto ordinary = fallmuz::bounds({10.0, 20.0, 30.0, 40.0});
+    CHECK(near(ordinary.left, 10.0));
+    CHECK(near(ordinary.top, 20.0));
+    CHECK(near(ordinary.right, 40.0));
+    CHECK(near(ordinary.bottom, 60.0));
+    CHECK(near(ordinary.width, 30.0));
+    CHECK(near(ordinary.height, 40.0));
+
+    const auto reversed = fallmuz::bounds({40.0, 60.0, -30.0, -40.0});
+    CHECK(near(reversed.left, 10.0));
+    CHECK(near(reversed.top, 20.0));
+    CHECK(near(reversed.width, 30.0));
+    CHECK(near(reversed.height, 40.0));
+
+    const auto combined = fallmuz::union_bounds({
+        {0.0, 0.0, 10.0, 10.0},
+        {20.0, -5.0, 5.0, 20.0},
+        {-3.0, 4.0, 2.0, 2.0}
+    });
+    CHECK(near(combined.left, -3.0));
+    CHECK(near(combined.top, -5.0));
+    CHECK(near(combined.right, 25.0));
+    CHECK(near(combined.bottom, 15.0));
+    CHECK(near(combined.width, 28.0));
+    CHECK(near(combined.height, 20.0));
+
+    const auto empty = fallmuz::union_bounds({});
+    CHECK(near(empty.width, 0.0));
+    CHECK(near(empty.height, 0.0));
+
+    int rejected = 0;
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity()}) {
+        try {
+            (void)fallmuz::bounds({0.0, 0.0, bad, 1.0});
+        } catch (const std::invalid_argument&) {
+            ++rejected;
+        }
+    }
+    CHECK(rejected == 3);
+
+    const auto svg = fallmuz::svg_rect({1.0, 2.0, -3.0, 4.0}, "#e52d3d");
+    CHECK(svg.find("<rect") != std::string::npos);
+    CHECK(svg.find("x=\"-2.00\"") != std::string::npos);
+    CHECK(svg.find("width=\"3.00\"") != std::string::npos);
+    CHECK(svg.find("#e52d3d") != std::string::npos);
+
+    const auto escaped = fallmuz::svg_rect({0.0, 0.0, 1.0, 1.0}, "\" onload=\"x&<");
+    CHECK(escaped.find("fill=\"&quot; onload=&quot;x&amp;&lt;\"") != std::string::npos);
+    CHECK(escaped.find("\" onload=\"") == std::string::npos);
+
+    if (failures != 0) {
+        std::cerr << failures << " geometry check(s) failed\n";
+        return 1;
+    }
+    std::cout << "All geometry checks passed\n";
+    return 0;
 }

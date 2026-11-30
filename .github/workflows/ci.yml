@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "qa/**"]
   pull_request:
     branches: [main]
 jobs:
@@ -12,12 +12,45 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Use npm with the current peer-dependency resolver
+        run: npm install --global npm@11.21.2
       - run: npm install
-      - run: npm run build
+      - name: Dependency security audit
+        run: npm audit --audit-level=high
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Svelte diagnostics and production build
+        run: npm run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser interaction tests
+        run: npm run test:e2e
   native:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build native/build --parallel
-      - run: ctest --test-dir native/build --output-on-failure
+      - name: Configure C++ core
+        run: cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release
+      - name: Compile C++ core
+        run: cmake --build native/build --parallel
+      - name: Geometry and CLI tests
+        run: ctest --test-dir native/build --output-on-failure
+  desktop-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Tauri Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Use npm with the current peer-dependency resolver
+        run: npm install --global npm@11.21.2
+      - name: Install frontend dependencies
+        run: npm install
+      - name: Validate Tauri desktop crate
+        run: cargo check --manifest-path src-tauri/Cargo.toml

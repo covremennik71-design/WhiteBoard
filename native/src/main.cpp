@@ -1,22 +1,40 @@
 #include "fallmuz/geometry.hpp"
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
+#include <string>
+
+namespace {
+double parse_number(const char* text) {
+    std::size_t consumed = 0;
+    const std::string input(text);
+    const double value = std::stod(input, &consumed);
+    if (consumed != input.size() || !std::isfinite(value)) {
+        throw std::invalid_argument("expected a finite number");
+    }
+    return value;
+}
+}
+
 int main(int argc, char** argv) {
     if (argc != 5) {
         std::cerr << "Usage: fallmuz-core <x> <y> <width> <height>\n";
         return 2;
     }
+
     try {
-        const auto r = fallmuz::bounds({
-            std::stod(argv[1]), std::stod(argv[2]),
-            std::stod(argv[3]), std::stod(argv[4])
+        const auto result = fallmuz::bounds({
+            parse_number(argv[1]), parse_number(argv[2]),
+            parse_number(argv[3]), parse_number(argv[4])
         });
         std::cout << std::fixed << std::setprecision(2)
-          << "{\"x\":" << r.left << ",\"y\":" << r.top
-          << ",\"width\":" << r.width << ",\"height\":" << r.height << "}\n";
-    } catch (const std::exception& e) {
-        std::cerr << "Invalid rectangle: " << e.what() << "\n";
+                  << "{\"x\":" << result.left
+                  << ",\"y\":" << result.top
+                  << ",\"width\":" << result.width
+                  << ",\"height\":" << result.height << "}\n";
+    } catch (const std::exception& error) {
+        std::cerr << "Invalid rectangle: " << error.what() << "\n";
         return 1;
     }
     return 0;
