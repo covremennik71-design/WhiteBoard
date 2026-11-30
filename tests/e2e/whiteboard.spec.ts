@@ -1,0 +1,90 @@
+import { expect, test } from "@playwright/test";
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.addInitScript(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  await page.goto("/");
+});
+
+test("renders the starter board and persists inline edits after reload", async ({ page }) => {
+  await expect(page.locator(".object")).toHaveCount(6);
+  await expect(page.getByRole("heading", { name: "Инспектор" })).toBeVisible();
+
+  const note = page.locator(".object.note textarea").first();
+  await note.fill("Проверка автосохранения");
+  await expect.poll(async () => page.evaluate(() => {
+    const board = JSON.parse(localStorage.getItem("fallmuz2.board.v1") ?? "[]");
+    return board[0]?.content;
+  })).toBe("Проверка автосохранения");
+
+  await page.reload();
+  await expect(page.locator(".object.note textarea").first()).toHaveValue("Проверка автосохранения");
+});
+
+test("adds a rectangle, edits its text and clamps inspector geometry", async ({ page }) => {
+  await page.getByRole("button", { name: "Прямоугольник" }).click();
+  await page.locator(".board").click({ position: { x: 760, y: 590 } });
+  await expect(page.locator(".object")).toHaveCount(7);
+
+  const selected = page.locator(".object.selected");
+  await expect(selected).toBeVisible();
+  const shapeText = selected.locator("textarea");
+  await shapeText.fill("QA RECTANGLE");
+  await expect(page.locator(".layer-name", { hasText: "QA RECTANGLE" })).toBeVisible();
+
+  const xInput = page.locator(".fields input").nth(0);
+  await xInput.fill("50000");
+  await xInput.press("Tab");
+  await expect(xInput).toHaveValue("1270");
+  await expect.poll(async () => selected.evaluate((element) => {
+    const left = Number.parseFloat((element as HTMLElement).style.left);
+    const width = Number.parseFloat((element as HTMLElement).style.width);
+    return left + width;
+  })).toBeLessThanOrEqual(1600);
+});
+
+test("search filters visible objects and Ctrl+K focuses search", async ({ page }) => {
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("textbox", { name: "Найти на доске" });
+  await expect(search).toBeFocused();
+  await search.fill("01 / CONCEPT");
+  await expect(page.locator(".object")).toHaveCount(1);
+  await expect(page.locator(".object")).toContainText("01 / CONCEPT");
+});
+
+test("imports valid JSON and exports it as a download", async ({ page }) => {
+  const imported = {
+    version: 1,
+    title: "Imported QA board",
+    items: [{
+      id: "qa-import",
+      type: "rect",
+      x: 25, y: 30, width: 200, height: 90,
+      content: "Imported object",
+      color: "#e52d3d"
+    }]
+  };
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "board.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(imported))
+  });
+  await expect(page.locator(".title")).toHaveValue("Imported QA board");
+  await expect(page.locator(".object")).toHaveCount(1);
+  await expect(page.locator(".object")).toContainText("Imported object");
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /Экспорт JSON/ }).click()
+  ]);
+  expect(download.suggestedFilename()).toBe("fallmuz2-board.json");
+});
+
+test("shows the keyboard shortcuts dialog", async ({ page }) => {
+  await page.getByRole("button", { name: "Горячие клавиши" }).click();
+  await expect(page.getByRole("dialog", { name: "Горячие клавиши" })).toBeVisible();
+  await expect(page.getByText("Параллелограмм", { exact: true })).toBeVisible();
+});
