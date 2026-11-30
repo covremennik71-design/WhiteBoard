@@ -33,7 +33,7 @@ test("adds a rectangle, edits its text and clamps inspector geometry", async ({ 
   await expect(selected).toBeVisible();
   const shapeText = selected.locator("textarea");
   await shapeText.fill("QA RECTANGLE");
-  await expect(page.locator(".layer-name", { hasText: "QA RECTANGLE" })).toBeVisible();
+  await expect(page.locator(".layers button", { hasText: "QA RECTANGLE" })).toBeVisible();
 
   const xInput = page.locator(".fields input").nth(0);
   await xInput.fill("50000");
