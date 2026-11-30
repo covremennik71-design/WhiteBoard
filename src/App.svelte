@@ -70,7 +70,7 @@
     <div class="heading-right"><label class="search">⌕ <input bind:value={query} placeholder="Найти на доске"><kbd>⌘ K</kbd></label><button class="square" title="Импорт JSON" onclick={()=>fileInput.click()}>↑</button><input bind:this={fileInput} class="hidden" type="file" accept=".json,application/json" onchange={importJson}></div>
    </div>
    <div class="tools">{#each tools as t}<button class:chosen={tool===t.id} title={t.label} aria-label={t.label} onclick={()=>tool=t.id}>{t.glyph}</button>{/each}<i></i><span>{tools.find(t=>t.id===tool)?.label}</span><div class="grow"></div><button class="zoom" onclick={()=>zoomBy(-.1)}>−</button><b class="percent">{Math.round(zoom*100)}%</b><button class="zoom" onclick={()=>zoomBy(.1)}>＋</button><button class="resetzoom" onclick={()=>zoom=.82}>СБРОС</button></div>
-   <div class="viewport"><div class="stage" style={"width:"+(WIDTH*zoom)+"px;height:"+(HEIGHT*zoom)+"px"}><div class="board" bind:this={board} style={"width:"+WIDTH+"px;height:"+HEIGHT+"px;transform:scale("+zoom+")"} onpointerdown={place}>
+   <div class="viewport"><div class="stage" style={"width:"+(WIDTH*zoom)+"px;height:"+(HEIGHT*zoom)+"px"}><div class="board" role="application" aria-label="Холст доски" tabindex="0" bind:this={board} style={"width:"+WIDTH+"px;height:"+HEIGHT+"px;transform:scale("+zoom+")"} onpointerdown={place}>
     <div class="grid"></div><div class="watermark"><small>F2 / 26</small><b>IDEAS<br>IN FORM.</b><i></i></div><div class="coords top">FALLMUZ2 / BOARD 001</div><div class="coords bottom">1600 × 1040 PX <i>•</i> LOCAL CANVAS</div>
     {#each shown as item,n}
      <div class={"object "+item.type+(selectedId===item.id?" selected":"")} class:red={item.color==="#e52d3d"} style={"left:"+item.x+"px;top:"+item.y+"px;width:"+item.width+"px;height:"+item.height+"px;--tone:"+item.color} role="group" aria-label={kind(item.type)+": "+item.content} onpointerdown={e=>startDrag(e,item)} onpointermove={move} onpointerup={stop} onpointercancel={stop}>
@@ -106,6 +106,6 @@
    <div class="right-bottom"><button onclick={reset}>↺ &nbsp; Восстановить пример</button><small>FALLMUZ2 / BUILD 1.0</small></div>
   </aside>
  </div>
- {#if help}<div class="overlay" onclick={()=>help=false}><div class="dialog" role="dialog" aria-modal="true" onclick={e=>e.stopPropagation()}><div class="dialog-top">WORKFLOW / SHORTCUTS <button onclick={()=>help=false}>×</button></div><h2>Работайте быстрее.</h2>{#each [["V","Выбор"],["N","Заметка"],["R","Прямоугольник"],["P","Параллелограмм"],["T","Текст"],["DEL","Удалить выбранное"],["ESC","Снять выделение"],["CTRL / CMD + S","Сохранить"]] as row}<div class="shortcut"><span>{row[1]}</span><kbd>{row[0]}</kbd></div>{/each}</div></div>{/if}
+ {#if help}<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" tabindex="-1"><div class="dialog-top">WORKFLOW / SHORTCUTS <button onclick={()=>help=false}>×</button></div><h2>Работайте быстрее.</h2>{#each [["V","Выбор"],["N","Заметка"],["R","Прямоугольник"],["P","Параллелограмм"],["T","Текст"],["DEL","Удалить выбранное"],["ESC","Снять выделение"],["CTRL / CMD + S","Сохранить"]] as row}<div class="shortcut"><span>{row[1]}</span><kbd>{row[0]}</kbd></div>{/each}</div></div>{/if}
  {#if toast}<div class="toast">{toast}</div>{/if}
 </div>
