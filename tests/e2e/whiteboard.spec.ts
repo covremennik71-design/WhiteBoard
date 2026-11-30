@@ -2,10 +2,6 @@ import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.addInitScript(() => {
-    localStorage.clear();
-    sessionStorage.clear();
-  });
   await page.goto("/");
 });
 
@@ -52,7 +48,7 @@ test("search filters visible objects and Ctrl+K focuses search", async ({ page }
   await expect(search).toBeFocused();
   await search.fill("01 / CONCEPT");
   await expect(page.locator(".object")).toHaveCount(1);
-  await expect(page.locator(".object")).toContainText("01 / CONCEPT");
+  await expect(page.locator(".object")).toHaveAttribute("aria-label", "Прямоугольник: 01 / CONCEPT");
 });
 
 test("imports valid JSON and exports it as a download", async ({ page }) => {
@@ -74,7 +70,7 @@ test("imports valid JSON and exports it as a download", async ({ page }) => {
   });
   await expect(page.locator(".title")).toHaveValue("Imported QA board");
   await expect(page.locator(".object")).toHaveCount(1);
-  await expect(page.locator(".object")).toContainText("Imported object");
+  await expect(page.locator(".object")).toHaveAttribute("aria-label", "Прямоугольник: Imported object");
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
