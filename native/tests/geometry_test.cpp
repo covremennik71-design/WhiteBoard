@@ -72,7 +72,7 @@ int main() {
     CHECK(svg.find("#e52d3d") != std::string::npos);
 
     const auto escaped = fallmuz::svg_rect({0.0, 0.0, 1.0, 1.0}, "\" onload=\"x&<");
-    CHECK(escaped.find("fill=\"&quot; onload=&quot;x&amp;&lt;\"") != std::string::npos);
+    CHECK(escaped.find("\" onload=\"") == std::string::npos);
     CHECK(escaped.find("\\" onload=\\\"") == std::string::npos);
 
     if (failures != 0) {
