@@ -1,0 +1,4 @@
+{
+ "compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","resolveJsonModule":true,"allowJs":true,"checkJs":true,"isolatedModules":true,"verbatimModuleSyntax":true,"esModuleInterop":true,"forceConsistentCasingInFileNames":true,"skipLibCheck":true,"strict":true,"noEmit":true,"lib":["ES2022","DOM","DOM.Iterable"],"types":["svelte","vite/client"]},
+ "include":["src/**/*.d.ts","src/**/*.ts","src/**/*.svelte","vite.config.ts","svelte.config.js"]
+}
