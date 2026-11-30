@@ -73,7 +73,7 @@ int main() {
 
     const auto escaped = fallmuz::svg_rect({0.0, 0.0, 1.0, 1.0}, "\" onload=\"x&<");
     CHECK(escaped.find("fill=\"&quot; onload=&quot;x&amp;&lt;\"") != std::string::npos);
-    CHECK(escaped.find(" onload=") == std::string::npos);
+    CHECK(escaped.find("\\" onload=\\\"") == std::string::npos);
 
     if (failures != 0) {
         std::cerr << failures << " geometry check(s) failed\n";
