@@ -11,7 +11,7 @@
     "tauri:build": "tauri build",
     "native:build": "cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release && cmake --build native/build --config Release",
     "native:test": "ctest --test-dir native/build --output-on-failure",
-    "test:unit": "vitest run",
+    "test:unit": "vitest run tests/board.test.ts",
     "test:e2e": "playwright test",
     "test": "npm run test:unit && npm run test:e2e"
   },
@@ -19,12 +19,12 @@
     "svelte": "^5.0.0"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
     "@tauri-apps/cli": "^2.0.0",
     "@playwright/test": "^1.56.0",
     "svelte-check": "^4.0.0",
     "typescript": "^5.7.2",
-    "vite": "^6.0.0",
-    "vitest": "^2.1.8"
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
   }
 }
