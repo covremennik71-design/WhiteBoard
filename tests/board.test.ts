@@ -68,7 +68,7 @@ describe("board model", () => {
   it("exports valid SVG for every shape and escapes user text", () => {
     const input: Item[] = [
       ...starter(),
-      { ...starter()[0], id: "injection", content: "<script>alert('x')</script> & \\"quoted\\"" }
+      { ...starter()[0], id: "injection", content: '<script>alert("x")</script> & "quoted"' }
     ];
     const svg = toSvg(input);
     expect(svg).toContain("<svg");
