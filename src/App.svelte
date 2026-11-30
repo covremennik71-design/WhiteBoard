@@ -1,6 +1,6 @@
 <script lang="ts">
  import {onMount} from "svelte";
- import {WIDTH,HEIGHT,COLORS,createItem,starter,validate,toSvg,type Item,type Kind} from "./lib/board";
+ import {WIDTH,HEIGHT,COLORS,createItem,createId,starter,validate,toSvg,type Item,type Kind} from "./lib/board";
  type Tool="select"|Kind;
  const tools:{id:Tool;glyph:string;label:string}[]=[
   {id:"select",glyph:"↖",label:"Выбор"},{id:"note",glyph:"▤",label:"Заметка"},{id:"rect",glyph:"▰",label:"Прямоугольник"},{id:"para",glyph:"▱",label:"Параллелограмм"},{id:"text",glyph:"T",label:"Текст"},{id:"line",glyph:"／",label:"Линия"}
@@ -47,7 +47,7 @@
   else update("height",Math.max(2,Math.min(HEIGHT-selected.y,value)));
  }
  function remove(){if(!selectedId)return;items=items.filter(i=>i.id!==selectedId);selectedId=null;notify("Объект удалён");}
- function duplicate(){if(!selected)return;const copy={...selected,id:globalThis.crypto?.randomUUID?.()??("copy-"+Date.now()),x:Math.min(WIDTH-selected.width,selected.x+26),y:Math.min(HEIGHT-selected.height,selected.y+26)};items=[...items,copy];selectedId=copy.id;}
+ function duplicate(){if(!selected)return;const copy={...selected,id:createId(),x:Math.min(WIDTH-selected.width,selected.x+26),y:Math.min(HEIGHT-selected.height,selected.y+26)};items=[...items,copy];selectedId=copy.id;}
  function saveFile(name:string,data:string,type:string){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function exportJson(){saveFile("fallmuz2-board.json",JSON.stringify({version:1,title,items},null,2),"application/json");notify("JSON подготовлен");}
  function exportSvg(){saveFile("fallmuz2-board.svg",toSvg(items),"image/svg+xml");notify("SVG подготовлен");}
