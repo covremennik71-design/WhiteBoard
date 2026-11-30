@@ -13,7 +13,7 @@
 - Vitest unit tests и Playwright browser interaction tests.
 
 ## Требования
-Node.js 20+, npm. Для desktop-сборки — Rust stable и системные зависимости Tauri 2. Для C++ — CMake 3.16+ и компилятор C++17.
+Node.js 20.19+ (или 22.12+), npm. Для desktop-сборки — Rust stable и системные зависимости Tauri 2. Для C++ — CMake 3.16+ и компилятор C++17.
 
 ## Браузерный запуск
 ~~~bash
@@ -35,6 +35,7 @@ npm run tauri:build
 npm run native:build
 npm run native:test
 npm run test:unit
+npm run build
 npm run test:e2e
 ./native/build/fallmuz-core 10 20 300 180
 ~~~
