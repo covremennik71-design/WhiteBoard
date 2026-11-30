@@ -136,6 +136,6 @@
    <div class="right-bottom"><button onclick={reset}>↺ &nbsp; Восстановить пример</button><small>FALLMUZ2 / BUILD 1.0</small></div>
   </aside>
  </div>
- {#if help}<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" tabindex="-1"><div class="dialog-top">WORKFLOW / SHORTCUTS <button onclick={()=>help=false}>×</button></div><h2>Работайте быстрее.</h2>{#each [["V","Выбор"],["N","Заметка"],["R","Прямоугольник"],["P","Параллелограмм"],["T","Текст"],["DEL","Удалить выбранное"],["ESC","Снять выделение"],["CTRL / CMD + S","Сохранить"]] as row}<div class="shortcut"><span>{row[1]}</span><kbd>{row[0]}</kbd></div>{/each}</div></div>{/if}
+ {#if help}<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="Горячие клавиши" tabindex="-1"><div class="dialog-top">WORKFLOW / SHORTCUTS <button onclick={()=>help=false}>×</button></div><h2>Работайте быстрее.</h2>{#each [["V","Выбор"],["N","Заметка"],["R","Прямоугольник"],["P","Параллелограмм"],["T","Текст"],["DEL","Удалить выбранное"],["ESC","Снять выделение"],["CTRL / CMD + S","Сохранить"]] as row}<div class="shortcut"><span>{row[1]}</span><kbd>{row[0]}</kbd></div>{/each}</div></div>{/if}
  {#if toast}<div class="toast">{toast}</div>{/if}
 </div>

@@ -13,7 +13,7 @@
 - Vitest unit tests и Playwright browser interaction tests.
 
 ## Требования
-Node.js 20.19+ (или 22.12+), npm. Для desktop-сборки — Rust stable и системные зависимости Tauri 2. Для C++ — CMake 3.16+ и компилятор C++17.
+Node.js 22.12+ и npm. Для desktop-сборки — Rust stable и системные зависимости Tauri 2. Для C++ — CMake 3.16+ и компилятор C++17.
 
 ## Браузерный запуск
 ~~~bash
@@ -50,6 +50,7 @@ npm run test:e2e
 | T | Текст |
 | Delete | Удалить выделенное |
 | Esc | Снять выделение |
+| Ctrl/Cmd + K | Перейти к поиску по доске |
 | Ctrl/Cmd + S | Подтвердить локальное сохранение |
 
 ## Структура
