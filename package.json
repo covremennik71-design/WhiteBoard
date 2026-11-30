@@ -1,0 +1,6 @@
+{
+  "name":"fallmuz2","private":true,"version":"1.0.0","type":"module",
+  "scripts":{"dev":"vite --host 127.0.0.1","build":"svelte-check --tsconfig ./tsconfig.json && vite build","preview":"vite preview --host 127.0.0.1","tauri:dev":"tauri dev","tauri:build":"tauri build","native:build":"cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release && cmake --build native/build --config Release","native:test":"ctest --test-dir native/build --output-on-failure"},
+  "dependencies":{"svelte":"^5.0.0"},
+  "devDependencies":{"@sveltejs/vite-plugin-svelte":"^5.0.0","@tauri-apps/cli":"^2.0.0","svelte-check":"^4.0.0","typescript":"^5.7.2","vite":"^6.0.0"}
+}

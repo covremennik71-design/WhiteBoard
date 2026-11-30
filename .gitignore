@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vite/
+.DS_Store
+.env
+.env.*
+src-tauri/target/
+src-tauri/gen/
+native/build/
+*.log
