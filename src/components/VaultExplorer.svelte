@@ -125,7 +125,7 @@
    {#if !root}
     <div class="vault-empty"><span>⌁</span><strong>Хранилище не выбрано</strong><p>Выберите корневую папку. Файлы останутся обычными файлами на диске.</p><button onclick={chooseRoot}>Выбрать папку</button></div>
    {:else}
-    <div class="vault-root"><icon-placeholder>⌂</icon-placeholder><span title={root}>{root.split(/[\\/]/).filter(Boolean).pop()??root}</span><button title="Изменить корневую папку" onclick={chooseRoot}>⚙</button></div>
+    <div class="vault-root"><b>⌂</b><span title={root}>{root.split(/[\\/]/).filter(Boolean).pop()??root}</span><button title="Изменить корневую папку" onclick={chooseRoot}>⚙</button></div>
     <div class="vault-tree">
      {#each rows as entry}
       <div class="vault-row" style={"--depth:"+entry.depth}>
