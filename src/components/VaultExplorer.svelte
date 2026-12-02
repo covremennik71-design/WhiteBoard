@@ -86,6 +86,29 @@
    selectedPath=entry.path;content=text;savedContent=text;mode="edit";error="";
   }catch(e){error=String(e);}
  }
+ async function handlePreviewClick(event:MouseEvent){
+  const target=event.target as HTMLElement;
+  const anchor=target.closest("a");
+  const href=anchor?.getAttribute("href");
+  if(!href)return;
+  let path="";
+  if(href.startsWith("vault:"))path=decodeURIComponent(href.slice(6));
+  else if(!/^(https?:|mailto:|#)/i.test(href)&&href.toLowerCase().endsWith(".md")){
+   const currentFolder=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
+   path=href.startsWith("/")?href.slice(1):(currentFolder?currentFolder+"/":"")+href;
+  }else return;
+  event.preventDefault();
+  const candidates=[path,path.toLowerCase().endsWith(".md")?path:path+".md"];
+  const currentFolder=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
+  if(currentFolder&&!path.includes("/"))candidates.unshift(currentFolder+"/"+(path.toLowerCase().endsWith(".md")?path:path+".md"));
+  for(const candidate of [...new Set(candidates)]){
+   try{
+    const text=await invoke<string>("vault_read_file",{root,relativePath:candidate});
+    selectedPath=candidate;content=text;savedContent=text;mode="edit";error="";return;
+   }catch{/* Try the next vault-relative candidate. */}
+  }
+  error="Связанная заметка не найдена: "+path;
+ }
  async function createEntry(type:"file"|"folder"){
   const name=prompt(type==="file"?"Имя новой заметки (без .md можно)":"Имя новой папки");
   if(!name)return;
@@ -171,7 +194,7 @@
      <div class="document-actions"><button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button><button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button><button class="save-md" onclick={saveCurrent} disabled={!dirty}>Сохранить</button></div>
     </div>
     {#if mode==="edit"}<textarea class="markdown-source" aria-label="Редактор Markdown" bind:value={content} spellcheck="false"></textarea>
-    {:else}<article class="markdown-preview">{@html preview}</article>{/if}
+    {:else}<article class="markdown-preview" onclick={handlePreviewClick}>{@html preview}</article>{/if}
    {:else}
     <div class="vault-welcome"><div>MD</div><h2>Обычные файлы. Полный контроль.</h2><p>Выберите Markdown-файл в дереве слева или создайте новую заметку.</p>{#if root}<button onclick={()=>createEntry("file")}>＋ Создать заметку</button>{/if}</div>
    {/if}
