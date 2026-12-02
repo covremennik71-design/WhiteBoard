@@ -44,7 +44,7 @@
  });
  onMount(()=>{
   const keys=(e:KeyboardEvent)=>{
-   if((e.ctrlKey||e.metaKey)&&["s","S"].includes(e.key)){e.preventDefault();saveLocal();return;}
+   if((e.ctrlKey||e.metaKey)&&["s","S"].includes(e.key)){e.preventDefault();if(view!=="vault")saveLocal();return;}
    if((e.ctrlKey||e.metaKey)&&(e.key==="+"||e.key==="="||e.key==="-")){e.preventDefault();zoomBy(e.key==="-"?-.08:.08);return;}
    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();searchInput?.focus();searchInput?.select();return;}
    const editing=e.target instanceof HTMLElement&&["INPUT","TEXTAREA"].includes(e.target.tagName);
