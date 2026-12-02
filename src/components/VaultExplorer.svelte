@@ -83,7 +83,7 @@
   if(dirty)await saveCurrent();
   try{
    const text=await invoke<string>("vault_read_file",{root,relativePath:entry.path});
-   selectedPath=entry.path;content=text;savedContent=text;mode="edit";error="";
+   selectedPath=entry.path;selectedFolderPath=entry.path.includes("/")?entry.path.slice(0,entry.path.lastIndexOf("/")):"";content=text;savedContent=text;mode="edit";error="";
   }catch(e){error=String(e);}
  }
  async function handlePreviewClick(event:MouseEvent){
@@ -92,7 +92,7 @@
   const href=anchor?.getAttribute("href");
   if(!href)return;
   let path="";
-  if(href.startsWith("vault:"))path=decodeURIComponent(href.slice(6));
+  if(href.startsWith("vault:"))path=href.slice(6);
   else if(!/^(https?:|mailto:|#)/i.test(href)&&href.toLowerCase().endsWith(".md")){
    const currentFolder=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
    path=href.startsWith("/")?href.slice(1):(currentFolder?currentFolder+"/":"")+href;
