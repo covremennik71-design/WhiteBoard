@@ -54,13 +54,13 @@
   finally{busy=false;}
  }
  async function chooseRoot(){
-  if(dirty)await saveCurrent();
+  if(dirty&&!(await saveCurrent()))return;
   if(!isTauri){error="Выбор папки доступен в настольной версии fallmuz2.";return;}
   try{
    const picked=await open({directory:true,multiple:false,title:"Выберите корневую папку хранилища"});
    if(typeof picked!=="string")return;
    root=picked;localStorage.setItem("fallmuz2.vault.root",root);
-   children={};expanded=new Set();selectedPath="";content="";savedContent="";
+   children={};expanded=new Set();selectedPath="";selectedFolderPath="";content="";savedContent="";
    await refresh();
   }catch(e){error=String(e);}
  }
@@ -72,15 +72,15 @@
    expanded=new Set([...expanded,entry.path]);
   }catch(e){error=String(e);}
  }
- async function saveCurrent(){
-  if(!selectedPath||!dirty)return;
+ async function saveCurrent():Promise<boolean>{
+  if(!selectedPath||!dirty)return true;
   try{
    await invoke("vault_write_file",{root,relativePath:selectedPath,content});
-   savedContent=content;savedAt=new Date().toLocaleTimeString("ru-RU");error="";
-  }catch(e){error=String(e);}
+   savedContent=content;savedAt=new Date().toLocaleTimeString("ru-RU");error="";return true;
+  }catch(e){error=String(e);return false;}
  }
  async function openFile(entry:Entry){
-  if(dirty)await saveCurrent();
+  if(dirty&&!(await saveCurrent()))return;
   try{
    const text=await invoke<string>("vault_read_file",{root,relativePath:entry.path});
    selectedPath=entry.path;selectedFolderPath=entry.path.includes("/")?entry.path.slice(0,entry.path.lastIndexOf("/")):"";content=text;savedContent=text;mode="edit";error="";
@@ -110,6 +110,7 @@
   error="Связанная заметка не найдена: "+path;
  }
  async function createEntry(type:"file"|"folder"){
+  if(dirty&&!(await saveCurrent()))return;
   const name=prompt(type==="file"?"Имя новой заметки (без .md можно)":"Имя новой папки");
   if(!name)return;
   const parent=selectedFolderPath||(selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"");
@@ -121,6 +122,7 @@
  }
  async function renameEntry(path:string){
   if(!path)return;
+  if(path===selectedPath&&dirty&&!(await saveCurrent()))return;
   const current=path.split("/").pop()??path;
   const name=prompt("Новое имя",current);if(!name||name===current)return;
   try{
