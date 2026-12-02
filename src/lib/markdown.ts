@@ -19,6 +19,12 @@ function inlineMarkdown(source: string): string {
     const safe = safeHref(href.replace(/&amp;/g, "&"));
     return safe ? '<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener noreferrer">' + label + "</a>" : label;
   });
+  text = text.replace(/\\[\\[([^\\]]+)\\]\\]/g, (match, raw: string) => {
+    const [target, alias] = raw.split("|", 2);
+    const cleanTarget = target.trim().replace(/\\.md$/i, "");
+    if (!cleanTarget || cleanTarget.startsWith("/") || cleanTarget.split("/").some(part => part === "..")) return alias?.trim() || cleanTarget;
+    return '<a href="vault:' + escapeHtml(cleanTarget) + '">' + escapeHtml(alias?.trim() || cleanTarget) + "</a>";
+  });
   text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   text = text.replace(/~~([^~]+)~~/g, "<del>$1</del>");
   text = text.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
