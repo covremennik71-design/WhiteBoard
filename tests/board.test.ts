@@ -96,6 +96,7 @@ describe("Markdown renderer", () => {
     expect(html).toContain("<em>italic</em>");
     expect(html).toContain("<ul>");
     expect(html).toContain("<li>Second</li>");
+    expect(renderMarkdown("[[Projects/Plan|Project plan]]")).toContain('href="vault:Projects/Plan"');
     expect(html).toContain("const x = 1 &lt; 2;");
   });
 
