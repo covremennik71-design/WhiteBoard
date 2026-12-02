@@ -4,7 +4,14 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
-  server: { port: 1420, strictPort: true },
+  server: {
+    port: 1420,
+    strictPort: true,
+    watch: {
+      // Rust and C++ build outputs change rapidly and can contain locked executables on Windows.
+      ignored: ["**/src-tauri/target/**", "**/native/build/**"]
+    }
+  },
   envPrefix: ["VITE_", "TAURI_ENV_*"],
   build: {
     target: "es2022",

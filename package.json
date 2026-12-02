@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "svelte-check --tsconfig ./tsconfig.json && vite build",
