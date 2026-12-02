@@ -1,5 +1,5 @@
 <script lang="ts">
- import {onMount} from "svelte";
+ import {onMount,untrack} from "svelte";
  import {WIDTH,HEIGHT,COLORS,createItem,createId,starter,validate,toSvg,type Item,type Kind} from "./lib/board";
  type Tool="select"|Kind;
  type Project={id:string;title:string;items:Item[];updatedAt:number};
@@ -14,7 +14,7 @@
   return [{id:createId(),title:loadTitle(),items:load(),updatedAt:Date.now()}];
  }
  let projects=$state<Project[]>(loadProjects());
- let activeProjectId=$state(localStorage.getItem(activeKey)||projects[0].id);
+ let storedActive=localStorage.getItem(activeKey);\n let activeProjectId=$state(projects.some(p=>p.id===storedActive)?storedActive!:projects[0].id);
  let activeProject=$derived(projects.find(p=>p.id===activeProjectId)??projects[0]);
  let items=$state<Item[]>([...(activeProject?.items??starter())]);
  let title=$state(activeProject?.title??"Новая доска");
@@ -26,10 +26,12 @@
  let timer:ReturnType<typeof setTimeout>|undefined;
  let shown=$derived(query.trim()?items.filter(i=>i.content.toLowerCase().includes(query.trim().toLowerCase())):items);
  $effect(()=>{
-  if(!activeProject)return;
-  const next={...activeProject,title,items,updatedAt:Date.now()};
-  projects=projects.map(p=>p.id===activeProjectId?next:p);
-  try{localStorage.setItem(projectsKey,JSON.stringify(projects));localStorage.setItem(activeKey,activeProjectId);localStorage.setItem(key,JSON.stringify(items));localStorage.setItem("fallmuz2.title",title);saved="Сохранено локально";}catch{saved="Ошибка сохранения";}
+  const currentTitle=title,currentItems=items,currentId=activeProjectId;
+  untrack(()=>{
+   const nextProjects=projects.map(p=>p.id===currentId?{...p,title:currentTitle,items:currentItems,updatedAt:Date.now()}:p);
+   projects=nextProjects;
+   try{localStorage.setItem(projectsKey,JSON.stringify(nextProjects));localStorage.setItem(activeKey,currentId);localStorage.setItem(key,JSON.stringify(currentItems));localStorage.setItem("fallmuz2.title",currentTitle);saved="Сохранено локально";}catch{saved="Ошибка сохранения";}
+  });
  });
  onMount(()=>{
   const keys=(e:KeyboardEvent)=>{
