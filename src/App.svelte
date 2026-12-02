@@ -24,7 +24,9 @@
  let selectedId=$state<string|null>(null),selected=$derived(items.find(i=>i.id===selectedId)??null);
  let tool=$state<Tool>("select"),zoom=$state(.82),query=$state(""),saved=$state("Сохранено локально");
  let view=$state<"board"|"library">("board"),noteMenuId=$state<string|null>(null),toast=$state(""),help=$state(false);
- let board=$state<HTMLDivElement>();\n let fileInput=$state<HTMLInputElement>();\n let searchInput=$state<HTMLInputElement>();
+ let board=$state<HTMLDivElement>();
+ let fileInput=$state<HTMLInputElement>();
+ let searchInput=$state<HTMLInputElement>();
  let pointer:{mode:"drag"|"resize";id:string;px:number;py:number;x:number;y:number;width:number;height:number}|null=null;
  let timer:ReturnType<typeof setTimeout>|undefined;
  let shown=$derived(query.trim()?items.filter(i=>i.content.toLowerCase().includes(query.trim().toLowerCase())):items);
