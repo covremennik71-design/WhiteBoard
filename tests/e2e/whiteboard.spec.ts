@@ -84,3 +84,11 @@ test("shows the keyboard shortcuts dialog", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Горячие клавиши" })).toBeVisible();
   await expect(page.getByText("Параллелограмм", { exact: true })).toBeVisible();
 });
+
+
+test("opens the local Markdown vault workspace", async ({ page }) => {
+  await page.getByRole("button", { name: /Файлы/ }).click();
+  await expect(page.getByRole("heading", { name: "Файловое хранилище" })).toBeVisible();
+  await expect(page.getByText("Хранилище не выбрано")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Выбрать папку" })).toBeVisible();
+});
