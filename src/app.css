@@ -11,3 +11,44 @@
 @media(max-width:1100px){.layout{grid-template-columns:185px minmax(0,1fr) 245px}.left,.right{padding-left:12px;padding-right:12px}.center{padding:0 15px}}
 @media(max-width:850px){.layout{grid-template-columns:56px minmax(0,1fr)}.left{padding:18px 7px;align-items:center}.cap,.nav i,.nav:not(.active),.nav.active:before,.rule,.cover,.project,.quick,.profile span,.crumb,.right{display:none}.nav{width:40px;justify-content:center;padding:0}.nav b{font-size:17px}.profile{margin-top:auto;border:0;padding:0}.profile>b{width:29px}.topbar{padding:0 13px}.brand{min-width:0}.center{padding:0 11px}}
 @media(max-width:560px){.topbar{height:60px;flex-basis:60px;gap:10px}.brand small,.save{display:none}.export{width:35px;padding:0;font-size:0}.export:first-letter{font-size:16px}.heading{height:116px;flex-basis:116px;align-items:flex-start;justify-content:center;flex-direction:column;gap:7px}.title{font-size:19px;margin:3px 0}.heading-right{width:100%}.search{width:auto;flex:1}.tools{gap:2px;padding:0 4px}.tools>button{width:28px}.tools>span{display:none}.foot{font-size:6px}.foot span:first-child{max-width:70%}}
+
+/* Note controls, library and local-save refinements */
+.nav{width:100%;border:0;background:transparent;text-align:left;font:inherit;cursor:pointer}
+.nav.active{background:#fff1f2;color:#bd1e2d;font-weight:700}
+.export{min-width:92px}
+.note-menu-trigger{margin-left:auto;border:0;background:transparent;color:#777;font:700 10px var(--mono);letter-spacing:2px;padding:4px 5px;cursor:pointer}
+.note-menu-trigger:hover{color:var(--red)}
+.note-edit{overflow-y:auto;resize:none;scrollbar-width:none;overscroll-behavior:contain}
+.note-edit::-webkit-scrollbar{display:none}
+.note-menu{position:absolute;z-index:12;top:31px;right:10px;width:166px;padding:5px;background:#fff;border:1px solid #e9e5df;box-shadow:0 10px 28px #211a1420;animation:menu-in .16s ease-out;transform-origin:top right}
+.note-menu button{display:block;width:100%;padding:9px 10px;border:0;background:white;text-align:left;font-size:10px;color:#514e49}
+.note-menu button:hover{background:#fff1f2;color:#b91e2d}
+@keyframes menu-in{from{opacity:0;transform:translateY(-5px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+.resize-handle{position:absolute;right:-1px;bottom:-1px;width:13px;height:13px;padding:0;border:0;border-top:1px solid #b91e2d;border-left:1px solid #b91e2d;background:#e52d3d;cursor:nwse-resize;z-index:8}
+.resize-handle:after{content:"";position:absolute;right:2px;bottom:2px;width:5px;height:5px;border-right:1px solid white;border-bottom:1px solid white}
+.object.selected{outline:1px solid var(--red);outline-offset:3px}
+.library-head{display:flex;align-items:flex-end;justify-content:space-between;padding:55px 4px 32px;border-bottom:1px solid var(--line)}
+.library-head>div>small{font:8px var(--mono);letter-spacing:.08em;color:#aaa}
+.library-head h1{margin:10px 0 7px;font-size:28px;letter-spacing:-1.4px}
+.library-head p{margin:0;color:#96928b;font-size:11px}
+.library-head>span{font:8px var(--mono);color:#aaa}
+.project-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px;padding:28px 4px;align-content:start;overflow:auto}
+.project-card{position:relative;min-width:0;background:white;border:1px solid #e9e7e1;transition:border-color .16s,transform .16s}
+.project-card:hover{border-color:#e7a0a6;transform:translateY(-2px)}
+.project-open{display:flex;flex-direction:column;gap:9px;width:100%;padding:10px 10px 13px;border:0;background:transparent;text-align:left}
+.project-preview{height:126px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:12px;background:#f6eee6;color:#252321}
+.project-preview>span,.project-preview>small{font:7px var(--mono);color:#9b958b;letter-spacing:.06em}
+.project-preview>b{z-index:1;max-width:85%;font-size:18px;line-height:1.05;letter-spacing:-.6px;overflow-wrap:anywhere}
+.project-preview>i{position:absolute;right:-30px;top:38px;width:120px;height:30px;background:#f5c7c9;transform:skewX(-35deg)}
+.project-open>strong{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-open>small{font-size:8px;color:#aaa}
+.project-delete{position:absolute;right:14px;bottom:12px;width:23px;height:23px;border:1px solid #eee;background:white;color:#aaa;font-size:15px}
+.project-delete:hover{color:#c52b39;border-color:#efc5c8}
+.new-project{min-height:190px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:9px;padding:18px;border:1px dashed #d8d4cc;background:#fbfaf8;text-align:left}
+.new-project:hover{border-color:var(--red);background:#fff8f8}
+.new-project>b{width:35px;height:35px;display:grid;place-items:center;background:#fff0f1;color:var(--red);font-size:21px}
+.new-project>strong{font-size:11px}
+.new-project>small{font-size:9px;color:#aaa}
+.right-bottom{display:flex;flex-direction:column;gap:7px}
+.right-bottom button{width:100%}
+@media(max-width:850px){.nav{width:42px;justify-content:center;padding:0;font-size:0}.nav b{font-size:17px}.library-head{padding-top:28px}.project-grid{grid-template-columns:repeat(auto-fill,minmax(155px,1fr))}}
