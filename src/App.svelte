@@ -14,7 +14,8 @@
   return [{id:createId(),title:loadTitle(),items:load(),updatedAt:Date.now()}];
  }
  let projects=$state<Project[]>(loadProjects());
- let storedActive=localStorage.getItem(activeKey);\n let activeProjectId=$state(projects.some(p=>p.id===storedActive)?storedActive!:projects[0].id);
+ let storedActive=localStorage.getItem(activeKey);
+ let activeProjectId=$state(projects.some(p=>p.id===storedActive)?storedActive!:projects[0].id);
  let activeProject=$derived(projects.find(p=>p.id===activeProjectId)??projects[0]);
  let items=$state<Item[]>([...(activeProject?.items??starter())]);
  let title=$state(activeProject?.title??"Новая доска");
