@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { renderMarkdown } from "../src/lib/markdown";
 import {
   COLORS, HEIGHT, MAX_ITEMS, MAX_TEXT_LENGTH, WIDTH,
   createItem, starter, toSvg, validate, type Item
@@ -83,5 +84,26 @@ describe("board model", () => {
 
   it("refuses to export malformed board records", () => {
     expect(() => toSvg([{ ...starter()[0], x: Number.NaN } as Item])).toThrow(TypeError);
+  });
+});
+
+
+describe("Markdown renderer", () => {
+  it("renders headings, emphasis, lists and fenced code", () => {
+    const html = renderMarkdown("# Title\n\nA **bold** word and *italic*.\n\n- First\n- Second\n\n\x60\x60\x60ts\nconst x = 1 < 2;\n\x60\x60\x60");
+    expect(html).toContain("<h1>Title</h1>");
+    expect(html).toContain("<strong>bold</strong>");
+    expect(html).toContain("<em>italic</em>");
+    expect(html).toContain("<ul>");
+    expect(html).toContain("<li>Second</li>");
+    expect(html).toContain("const x = 1 &lt; 2;");
+  });
+
+  it("escapes raw HTML and blocks dangerous link protocols", () => {
+    const html = renderMarkdown('<script>alert("x")</script> [bad](javascript:alert(1)) [safe](https://example.com)');
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).not.toContain('href="javascript:');
+    expect(html).toContain('href="https://example.com"');
   });
 });
