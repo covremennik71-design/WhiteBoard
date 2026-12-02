@@ -11,6 +11,8 @@
  let children=$state<Record<string,Entry[]>>({});
  let expanded=$state<Set<string>>(new Set());
  let selectedPath=$state("");
+ let selectedFolderPath=$state("");
+ let poll:ReturnType<typeof setInterval>|undefined;
  let content=$state("");
  let savedContent=$state("");
  let mode=$state<"edit"|"preview">("edit");
@@ -35,7 +37,15 @@
  async function refresh(){
   if(!root)return;
   busy=true;error="";
-  try{const list=await invoke<Entry[]>("vault_read_dir",{root,relativePath:""});children={"":list};}
+  try{
+   const paths=["",...expanded];
+   const next:Record<string,Entry[]>={};
+   for(const path of paths)next[path]=await invoke<Entry[]>("vault_read_dir",{root,relativePath:path});
+   children=next;
+   if(selectedPath&&!dirty){
+    try{const latest=await invoke<string>("vault_read_file",{root,relativePath:selectedPath});content=latest;savedContent=latest;}catch{selectedPath="";content="";savedContent="";}
+   }
+  }
   catch(e){error=String(e);}
   finally{busy=false;}
  }
@@ -74,33 +84,41 @@
  async function createEntry(type:"file"|"folder"){
   const name=prompt(type==="file"?"Имя новой заметки (без .md можно)":"Имя новой папки");
   if(!name)return;
-  const parent=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
+  const parent=selectedFolderPath||(selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"");
   try{
    const path=await invoke<string>("vault_create_entry",{root,parentPath:parent,name,entryType:type});
    await refresh();
    if(type==="file"){const entry={name:path.split("/").pop()??name,path,isDir:false,isMarkdown:true};await openFile(entry);}
   }catch(e){error=String(e);}
  }
- async function renameSelected(){
-  if(!selectedPath)return;
-  const current=selectedPath.split("/").pop()??selectedPath;
+ async function renameEntry(path:string){
+  if(!path)return;
+  const current=path.split("/").pop()??path;
   const name=prompt("Новое имя",current);if(!name||name===current)return;
   try{
-   const next=await invoke<string>("vault_rename_entry",{root,relativePath:selectedPath,newName:name});
-   selectedPath=next;await refresh();
+   const next=await invoke<string>("vault_rename_entry",{root,relativePath:path,newName:name});
+   if(selectedPath===path)selectedPath=next;
+   if(selectedFolderPath===path)selectedFolderPath=next;
+   await refresh();
   }catch(e){error=String(e);}
  }
- async function deleteSelected(){
-  if(!selectedPath||!confirm("Удалить выбранный Markdown-файл?"))return;
-  try{await invoke("vault_delete_entry",{root,relativePath:selectedPath});selectedPath="";content="";savedContent="";await refresh();}
-  catch(e){error=String(e);}
+ async function deleteEntry(path:string,isFolder=false){
+  if(!path||!confirm(isFolder?"Удалить папку и всё её содержимое?":"Удалить выбранный Markdown-файл?"))return;
+  try{
+   await invoke("vault_delete_entry",{root,relativePath:path});
+   if(selectedPath===path||selectedPath.startsWith(path+"/")){selectedPath="";content="";savedContent="";}
+   if(selectedFolderPath===path||selectedFolderPath.startsWith(path+"/"))selectedFolderPath="";
+   const next=new Set([...expanded].filter(p=>p!==path&&!p.startsWith(path+"/")));expanded=next;
+   await refresh();
+  }catch(e){error=String(e);}
  }
  onMount(()=>{
   root=localStorage.getItem("fallmuz2.vault.root")??"";
   if(root)void refresh();
+  poll=setInterval(()=>{if(root&&!busy)void refresh();},5000);
   const keys=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();void saveCurrent();}};
   window.addEventListener("keydown",keys);
-  return()=>{window.removeEventListener("keydown",keys);if(timer)clearTimeout(timer);};
+  return()=>{window.removeEventListener("keydown",keys);if(timer)clearTimeout(timer);if(poll)clearInterval(poll);};
  });
  $effect(()=>{
   const path=selectedPath,value=content;
@@ -130,7 +148,8 @@
      {#each rows as entry}
       <div class="vault-row" style={"--depth:"+entry.depth}>
        {#if entry.isDir}
-        <button class:expanded={expanded.has(entry.path)} class="tree-item folder" onclick={()=>toggleFolder(entry)}><span>{expanded.has(entry.path)?"▾":"▸"}</span><b>▰</b>{entry.name}</button>
+        <button class:expanded={expanded.has(entry.path)} class:chosen={selectedFolderPath===entry.path} class="tree-item folder" onclick={()=>{selectedFolderPath=entry.path;void toggleFolder(entry);}}><span>{expanded.has(entry.path)?"▾":"▸"}</span><b>▰</b>{entry.name}</button>
+        {#if selectedFolderPath===entry.path}<div class="tree-actions"><button title="Новая заметка в папке" onclick={()=>createEntry("file")}>＋ MD</button><button title="Переименовать папку" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Удалить папку" onclick={()=>deleteEntry(entry.path,true)}>×</button></div>{/if}
        {:else}
         <button class:chosen={selectedPath===entry.path} class="tree-item file" onclick={()=>openFile(entry)}><span>·</span><b>MD</b>{entry.name}</button>
        {/if}
@@ -143,7 +162,7 @@
   <main class="vault-editor">
    {#if selectedPath}
     <div class="document-head"><div><small>MARKDOWN DOCUMENT</small><strong>{selectedPath}</strong><span>{dirty?"Есть несохранённые изменения":savedAt?"Сохранено "+savedAt:"Сохранено"}</span></div>
-     <div class="document-actions"><button onclick={renameSelected}>Переименовать</button><button class="danger" onclick={deleteSelected}>Удалить</button><button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button><button class="save-md" onclick={saveCurrent} disabled={!dirty}>Сохранить</button></div>
+     <div class="document-actions"><button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button><button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button><button class="save-md" onclick={saveCurrent} disabled={!dirty}>Сохранить</button></div>
     </div>
     {#if mode==="edit"}<textarea class="markdown-source" aria-label="Редактор Markdown" bind:value={content} spellcheck="false"></textarea>
     {:else}<article class="markdown-preview">{@html preview}</article>{/if}
@@ -180,6 +199,9 @@
  .tree-item>span{width:10px;color:#aaa}
  .tree-item>b{font:8px ui-monospace,monospace;color:#b4a58e}
  .tree-item.file>b{font-size:7px;color:#c65a62}
+ .tree-actions{display:flex;gap:3px;padding:2px 6px 5px 22px}
+ .tree-actions button{border:1px solid #eee;background:white;color:#888;padding:4px 5px;font-size:7px}
+ .tree-actions button:hover{color:#b51f2d;border-color:#eec5c8}
  .vault-no-files{padding:12px;color:#aaa;font-size:9px}
  .vault-empty{margin:auto;padding:20px;text-align:center;color:#999}
  .vault-empty>span{font-size:30px;color:#d9a2a6}
