@@ -21,7 +21,7 @@ function inlineMarkdown(source: string): string {
   });
   text = text.replace(/\[\[([^\]]+)\]\]/g, (match, raw: string) => {
     const [target, alias] = raw.split("|", 2);
-    const cleanTarget = target.trim().replace(/\\.md$/i, "");
+    const cleanTarget = target.trim().replace(/\.md$/i, "");
     if (!cleanTarget || cleanTarget.startsWith("/") || cleanTarget.split("/").some(part => part === "..")) return alias?.trim() || cleanTarget;
     return '<a href="vault:' + escapeHtml(cleanTarget) + '">' + escapeHtml(alias?.trim() || cleanTarget) + "</a>";
   });
