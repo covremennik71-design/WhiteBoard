@@ -19,7 +19,7 @@ function inlineMarkdown(source: string): string {
     const safe = safeHref(href.replace(/&amp;/g, "&"));
     return safe ? '<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener noreferrer">' + label + "</a>" : label;
   });
-  text = text.replace(/\\[\\[([^\\]]+)\\]\\]/g, (match, raw: string) => {
+  text = text.replace(/\[\[([^\]]+)\]\]/g, (match, raw: string) => {
     const [target, alias] = raw.split("|", 2);
     const cleanTarget = target.trim().replace(/\\.md$/i, "");
     if (!cleanTarget || cleanTarget.startsWith("/") || cleanTarget.split("/").some(part => part === "..")) return alias?.trim() || cleanTarget;
