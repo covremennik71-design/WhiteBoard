@@ -1,5 +1,5 @@
 <script lang="ts">
- import {onMount} from "svelte";
+ import {onMount,onDestroy} from "svelte";
  import {invoke} from "@tauri-apps/api/core";
  import {open} from "@tauri-apps/plugin-dialog";
  import {renderMarkdown} from "../lib/markdown";
@@ -38,18 +38,23 @@
   if(!root)return;
   busy=true;error="";
   try{
-   const paths=["",...expanded];
-   const next:Record<string,Entry[]>={};
-   for(const path of paths)next[path]=await invoke<Entry[]>("vault_read_dir",{root,relativePath:path});
-   children=next;
+   const next:Record<string,Entry[]>={"":await invoke<Entry[]>("vault_read_dir",{root,relativePath:""})};
+   const validExpanded=new Set<string>();
+   for(const path of expanded){
+    try{next[path]=await invoke<Entry[]>("vault_read_dir",{root,relativePath:path});validExpanded.add(path);}
+    catch{/* The folder may have been renamed or removed outside the app. */}
+   }
+   children=next;expanded=validExpanded;
    if(selectedPath&&!dirty){
-    try{const latest=await invoke<string>("vault_read_file",{root,relativePath:selectedPath});content=latest;savedContent=latest;}catch{selectedPath="";content="";savedContent="";}
+    try{const latest=await invoke<string>("vault_read_file",{root,relativePath:selectedPath});content=latest;savedContent=latest;}
+    catch{selectedPath="";content="";savedContent="";}
    }
   }
   catch(e){error=String(e);}
   finally{busy=false;}
  }
  async function chooseRoot(){
+  if(dirty)await saveCurrent();
   if(!isTauri){error="Выбор папки доступен в настольной версии fallmuz2.";return;}
   try{
    const picked=await open({directory:true,multiple:false,title:"Выберите корневую папку хранилища"});
@@ -120,6 +125,7 @@
   window.addEventListener("keydown",keys);
   return()=>{window.removeEventListener("keydown",keys);if(timer)clearTimeout(timer);if(poll)clearInterval(poll);};
  });
+ onDestroy(()=>{if(dirty)void saveCurrent();});
  $effect(()=>{
   const path=selectedPath,value=content;
   if(!path||value===savedContent)return;
