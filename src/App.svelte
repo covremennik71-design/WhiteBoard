@@ -1,5 +1,6 @@
 <script lang="ts">
  import {onMount,untrack} from "svelte";
+ import VaultExplorer from "./components/VaultExplorer.svelte";
  import {WIDTH,HEIGHT,COLORS,createItem,createId,starter,validate,toSvg,type Item,type Kind} from "./lib/board";
  type Tool="select"|Kind;
  type Project={id:string;title:string;items:Item[];updatedAt:number};
@@ -23,7 +24,7 @@
  let title=$state(initialProject.title);
  let selectedId=$state<string|null>(null),selected=$derived(items.find(i=>i.id===selectedId)??null);
  let tool=$state<Tool>("select"),zoom=$state(.82),query=$state(""),saved=$state("Сохранено локально");
- let view=$state<"board"|"library">("board"),noteMenuId=$state<string|null>(null),toast=$state(""),help=$state(false);
+ let view=$state<"board"|"library"|"vault">("board"),noteMenuId=$state<string|null>(null),toast=$state(""),help=$state(false);
  let board=$state<HTMLDivElement>();
  let fileInput=$state<HTMLInputElement>();
  let searchInput=$state<HTMLInputElement>();
@@ -43,7 +44,7 @@
  });
  onMount(()=>{
   const keys=(e:KeyboardEvent)=>{
-   if((e.ctrlKey||e.metaKey)&&["s","S"].includes(e.key)){e.preventDefault();saveLocal();return;}
+   if((e.ctrlKey||e.metaKey)&&["s","S"].includes(e.key)){e.preventDefault();if(view!=="vault")saveLocal();return;}
    if((e.ctrlKey||e.metaKey)&&(e.key==="+"||e.key==="="||e.key==="-")){e.preventDefault();zoomBy(e.key==="-"?-.08:.08);return;}
    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();searchInput?.focus();searchInput?.select();return;}
    const editing=e.target instanceof HTMLElement&&["INPUT","TEXTAREA"].includes(e.target.tagName);
@@ -77,13 +78,15 @@
 </script>
 <svelte:head><title>fallmuz2 — Whiteboard</title><meta name="theme-color" content="#f7f7f5"/></svelte:head>
 <div class="app">
- <header class="topbar"><div class="brand"><div class="mark">f<i></i></div><div><b>fallmuz<span>2</span></b><small>VISUAL WORKSPACE</small></div></div><div class="crumb">ПРОСТРАНСТВО <b>/</b> {view==="library"?"БИБЛИОТЕКА":"WHITEBOARD"}</div><div class="grow"></div><div class="save"><i></i>{saved}</div><button class="help" title="Горячие клавиши" aria-label="Горячие клавиши" onclick={()=>help=!help}>?</button><button class="export" onclick={saveLocal}>Сохранить</button></header>
+ <header class="topbar"><div class="brand"><div class="mark">f<i></i></div><div><b>fallmuz<span>2</span></b><small>VISUAL WORKSPACE</small></div></div><div class="crumb">ПРОСТРАНСТВО <b>/</b> {view==="library"?"БИБЛИОТЕКА":view==="vault"?"ФАЙЛЫ":"WHITEBOARD"}</div><div class="grow"></div><div class="save"><i></i>{saved}</div><button class="help" title="Горячие клавиши" aria-label="Горячие клавиши" onclick={()=>help=!help}>?</button><button class="export" onclick={saveLocal}>Сохранить</button></header>
  <div class="layout">
-  <aside class="left"><div class="cap">WORKSPACE <span>01</span></div><button class:active={view==="library"} class="nav" onclick={()=>{view="library";selectedId=null;}}><i>01</i><b>▦</b>Библиотека</button><div class="rule"></div>{#if view==="board"}<div class="cap">ТЕКУЩИЙ ПРОЕКТ</div><div class="project"><i></i>{title}</div>{/if}<div class="profile"><b>F2</b><span><strong>Локальное пространство</strong><small>Данные на этом устройстве</small></span></div></aside>
+  <aside class="left"><div class="cap">WORKSPACE <span>01</span></div><button class:active={view==="library"} class="nav" onclick={()=>{view="library";selectedId=null;}}><i>01</i><b>▦</b>Библиотека</button><button class:active={view==="vault"} class="nav" onclick={()=>{view="vault";selectedId=null;}}><i>02</i><b>▤</b>Файлы</button><div class="rule"></div>{#if view==="board"}<div class="cap">ТЕКУЩИЙ ПРОЕКТ</div><div class="project"><i></i>{title}</div>{/if}<div class="profile"><b>F2</b><span><strong>Локальное пространство</strong><small>Данные на этом устройстве</small></span></div></aside>
   <main class="center">
    {#if view==="library"}
     <div class="library-head"><div><small>WORKSPACE / PROJECTS</small><h1>Библиотека проектов</h1><p>Все доски хранятся локально на этом устройстве.</p></div><span>{projects.length.toString().padStart(2,"0")} ПРОЕКТА</span></div>
     <div class="project-grid">{#each projects as p,i}<article class="project-card"><button class="project-open" onclick={()=>openProject(p)}><div class="project-preview"><span>{(i+1).toString().padStart(2,"0")} / PROJECT</span><b>{p.title}</b><i></i><small>{p.items.length} ОБЪЕКТОВ</small></div><strong>{p.title}</strong><small>Изменён: {new Date(p.updatedAt).toLocaleDateString("ru-RU")}</small></button><button class="project-delete" aria-label={"Удалить "+p.title} title="Удалить проект" onclick={()=>deleteProject(p.id)}>×</button></article>{/each}<button class="new-project" onclick={createProject}><b>＋</b><strong>Создать новый</strong><small>Пустая доска</small></button></div>
+   {:else if view==="vault"}
+    <VaultExplorer onClose={()=>view="board"}/>
    {:else}
     <div class="heading"><div><small>01 — CANVAS / OVERVIEW</small><input class="title" bind:value={title} aria-label="Название доски" maxlength="80"><div class="sub">{items.length.toString().padStart(2,"0")} ОБЪЕКТОВ <i></i> АВТОСОХРАНЕНИЕ ВКЛЮЧЕНО</div></div><div class="heading-right"><label class="search">⌕ <input bind:this={searchInput} aria-label="Найти на доске" bind:value={query} placeholder="Найти на доске"><kbd>CTRL K</kbd></label><button class="square" title="Импорт JSON" onclick={()=>fileInput?.click()}>↑</button><input bind:this={fileInput} class="hidden" type="file" accept=".json,application/json" onchange={importJson}></div></div>
     <div class="tools">{#each tools as t}<button class:chosen={tool===t.id} title={t.label} aria-label={t.label} onclick={()=>tool=t.id}>{t.glyph}</button>{/each}<i></i><span>{tools.find(t=>t.id===tool)?.label}</span><div class="grow"></div><button class="zoom" onclick={()=>zoomBy(-.1)}>−</button><b class="percent">{Math.round(zoom*100)}%</b><button class="zoom" onclick={()=>zoomBy(.1)}>＋</button><button class="resetzoom" onclick={()=>zoom=.82}>СБРОС</button></div>
