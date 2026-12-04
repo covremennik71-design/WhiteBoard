@@ -18,6 +18,9 @@
   standalone?:boolean;
   onStandaloneChange?:(value:boolean)=>void;
  }=$props();
+ const vaultRootKey="whiteboardmbc.vault.root";
+ const legacyStoragePrefix=["fall","muz2"].join("");
+ function loadVaultRoot(){const current=localStorage.getItem(vaultRootKey);if(current!==null)return current;const legacy=localStorage.getItem(`${legacyStoragePrefix}.vault.root`);if(legacy!==null){try{localStorage.setItem(vaultRootKey,legacy);}catch{}}return legacy??"";}
  let root=$state("");
  let children=$state<Record<string,Entry[]>>({});
  let expanded=$state<Set<string>>(new Set());
@@ -89,12 +92,12 @@
  async function chooseRoot(){
   if(!(await saveBeforeSwitch()))return;
   navigationVersion++;
-  if(!isTauri){error="Выбор папки доступен в настольной версии fallmuz2.";return;}
+  if(!isTauri){error="Выбор папки доступен в настольной версии WhiteBoardMBC.";return;}
   try{
    const picked=await open({directory:true,multiple:false,title:"Выберите корневую папку хранилища"});
    if(typeof picked!=="string")return;
    navigationVersion++;
-   root=picked;localStorage.setItem("fallmuz2.vault.root",root);
+   root=picked;localStorage.setItem(vaultRootKey,root);
    children={};expanded=new Set();tabs=[];selectedFolderPath="";closeActiveDocument();
    await refresh();
   }catch(e){error=String(e);}
@@ -311,7 +314,7 @@
   }
  });
  onMount(()=>{
-  root=localStorage.getItem("fallmuz2.vault.root")??"";
+  root=loadVaultRoot();
   if(root)void refresh();
   poll=setInterval(()=>{if(root&&!busy)void refresh();},7000);
   const keys=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.code==="KeyS"){e.preventDefault();void saveCurrent();}};

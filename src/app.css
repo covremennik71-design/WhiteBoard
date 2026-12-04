@@ -55,16 +55,36 @@
 
 .vault-screen{height:100%;min-height:0;display:flex;flex-direction:column}
 .vault-screen[hidden]{display:none!important}
-.recent-block{display:flex;flex-direction:column;gap:2px;min-height:0;max-height:255px;overflow:auto;padding:0 0 9px}
-.recent-block .cap{margin-bottom:7px;padding:0 8px}
-.recent-item{width:100%;min-height:37px;display:flex;align-items:center;gap:8px;padding:4px 7px;border:0;background:transparent;text-align:left;color:#77746d}
+.recent-block{display:flex;flex:1 1 auto;flex-direction:column;gap:3px;min-height:0;max-height:none;overflow-y:auto;overflow-x:hidden;padding:0 0 9px}
+.recent-block .cap{flex:0 0 auto;margin-bottom:7px;padding:0 8px}
+.recent-item{width:100%;min-height:44px;flex:1 0 44px;display:flex;align-items:center;gap:8px;padding:4px 7px;border:0;background:transparent;text-align:left;color:#77746d}
 .recent-item:hover{background:#fff3f3;color:#bd1e2d}
 .recent-item>i{width:27px;height:27px;flex:0 0 27px;display:grid;place-items:center;background:#f6f4f0;color:#b75a62;font:7px var(--mono);font-style:normal;overflow:hidden}
 .recent-item>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px}
 .recent-item small{display:block;margin-top:3px;color:#b5b1a9;font:7px var(--mono);letter-spacing:.04em}
-.recent-empty{padding:2px 9px 10px;color:#b5b1a9;font-size:8px;line-height:1.5}
+.recent-empty{flex:1;display:flex;align-items:flex-start;padding:9px;color:#b5b1a9;font-size:8px;line-height:1.5}
 @media(max-width:850px){.recent-block{display:none}}
 
+/* WhiteBoardMBC canvas and image tools */
+.brand{min-width:205px}
+.brand b{font-size:14px;letter-spacing:-.55px;white-space:nowrap}
+.object.image{display:block;padding:0;overflow:hidden;background:#fff;border:1px solid #e7e5e0}
+.object.image .canvas-image{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;user-select:none}
+.board.erasing{cursor:none;touch-action:none}
+.board.erasing .object,.board.drawing .object{pointer-events:none}
+.board.drop-ready{outline:2px dashed #e52d3d;outline-offset:-8px}
+.size-control{display:flex;flex-direction:column;gap:2px;min-width:112px;padding:0 5px}
+.size-control span{font:6px var(--mono);letter-spacing:.04em;color:#aaa}
+.size-control input{width:100px;height:12px;accent-color:#e52d3d}
+.size-control b{font:7px var(--mono);color:#777}
+.drawing-controls .size-control{height:36px;justify-content:center}
+.tools .image-insert-button,.tools .clear-button{height:29px;flex:0 0 auto;border:1px solid #ebe9e4;background:#fff;color:#777;font-size:13px;padding:0 8px}
+.tools .image-insert-button:hover,.tools .clear-button:hover:not(:disabled){border-color:#e52d3d;background:#fff5f5;color:#bd1e2d}
+.tools .clear-button{font-size:8px;display:flex;align-items:center;gap:5px}
+.tools .clear-button:disabled{opacity:.3;cursor:not-allowed}
+.eraser-preview{position:absolute;inset:0;z-index:9;width:100%;height:100%;pointer-events:none;overflow:visible}
+.eraser-preview circle{fill:#fff;fill-opacity:.35;stroke:#e52d3d;stroke-width:1.5;stroke-dasharray:4 3}
+@media(max-width:560px){.tools .clear-button span{display:none}}
 /* Freehand drawing tools */
 .tools{overflow-x:auto;scrollbar-width:thin}
 .tools::-webkit-scrollbar{height:3px}

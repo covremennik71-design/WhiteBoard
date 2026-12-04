@@ -3,10 +3,13 @@ export const HEIGHT = 1040;
 export const MAX_ITEMS = 2000;
 export const MAX_TEXT_LENGTH = 12000;
 
-export type Kind = "note" | "rect" | "para" | "text" | "line" | "stroke";
+export type Kind = "note" | "rect" | "para" | "text" | "line" | "stroke" | "image";
 export type BrushKind = "pencil" | "marker" | "highlighter";
 export interface StrokePoint { x: number; y: number; }
 export const MAX_STROKE_POINTS = 1200;
+export const MIN_STROKE_WIDTH = 0.5;
+export const MAX_STROKE_WIDTH = 64;
+export const MAX_IMAGE_DATA_LENGTH = 1_200_000;
 export const BRUSH_STYLES: Record<BrushKind, { width: number; opacity: number; label: string }> = {
   pencil: { width: 2.2, opacity: 1, label: "Карандаш" },
   marker: { width: 6, opacity: 0.82, label: "Маркер" },
@@ -22,11 +25,14 @@ export interface Item {
   content: string;
   color: string;
   brush?: BrushKind;
+  strokeWidth?: number;
   points?: StrokePoint[];
+  imageId?: string;
+  imageData?: string;
 }
 
 export const COLORS = ["#e52d3d", "#f5c7c9", "#f6eee6", "#202020", "#ffffff"] as const;
-const KINDS = new Set<Kind>(["note", "rect", "para", "text", "line", "stroke"]);
+const KINDS = new Set<Kind>(["note", "rect", "para", "text", "line", "stroke", "image"]);
 
 export function createId(): string {
   return globalThis.crypto?.randomUUID?.()
@@ -37,12 +43,12 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-export function createItem(type: Exclude<Kind, "stroke">, x: number, y: number): Item {
+export function createItem(type: Exclude<Kind, "stroke" | "image">, x: number, y: number): Item {
   if (!Number.isFinite(x) || !Number.isFinite(y)) {
     throw new RangeError("Item coordinates must be finite numbers.");
   }
 
-  const sizes: Record<Exclude<Kind, "stroke">, [number, number, string, string]> = {
+  const sizes: Record<Exclude<Kind, "stroke" | "image">, [number, number, string, string]> = {
     note: [270, 206, "#f6eee6", "Новая заметка\n\nДобавьте мысль или задачу."],
     rect: [330, 178, "#e52d3d", "НОВОЕ НАПРАВЛЕНИЕ"],
     para: [390, 170, "#f5c7c9", "ИДЕЯ / КОНЦЕПЦИЯ"],
@@ -63,7 +69,7 @@ export function createItem(type: Exclude<Kind, "stroke">, x: number, y: number):
   };
 }
 
-export function createStroke(points: StrokePoint[], color: string, brush: BrushKind): Item | null {
+export function createStroke(points: StrokePoint[], color: string, brush: BrushKind, strokeWidth?: number): Item | null {
   if (!Array.isArray(points) || points.length < 2 || !["pencil", "marker", "highlighter"].includes(brush)) return null;
   const finite = points.filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
   if (finite.length < 2) return null;
@@ -76,12 +82,65 @@ export function createStroke(points: StrokePoint[], color: string, brush: BrushK
   const maxX = Math.max(...bounded.map((point) => point.x));
   const maxY = Math.max(...bounded.map((point) => point.y));
   const safeColor = /^#[0-9a-f]{6}$/i.test(color) ? color : "#202020";
+  const safeWidth = Number.isFinite(strokeWidth) ? clamp(strokeWidth as number, MIN_STROKE_WIDTH, MAX_STROKE_WIDTH) : BRUSH_STYLES[brush].width;
   return {
     id: createId(), type: "stroke", x: minX, y: minY,
     width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY),
-    content: "", color: safeColor, brush,
+    content: "", color: safeColor, brush, strokeWidth: safeWidth,
     points: bounded.map((point) => ({ x: point.x - minX, y: point.y - minY }))
   };
+}
+
+export function createImageItem(source: string, x: number, y: number, width: number, height: number, name = "Изображение"): Item {
+  const isEmbeddedData = /^data:image\/(?:png|jpeg|webp|gif|bmp);base64,[a-z0-9+/=]+$/i.test(source)
+    && source.length <= MAX_IMAGE_DATA_LENGTH;
+  const isAssetId = /^[a-z0-9_-]{1,128}$/i.test(source);
+  if (!isEmbeddedData && !isAssetId) throw new TypeError("Image reference is invalid.");
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new RangeError("Image geometry must be finite and positive.");
+  const factor = Math.min(1, 560 / width, 420 / height), safeWidth = width * factor, safeHeight = height * factor;
+  return {
+    id: createId(), type: "image",
+    x: clamp(x, 0, WIDTH - safeWidth), y: clamp(y, 0, HEIGHT - safeHeight),
+    width: safeWidth, height: safeHeight, content: name.slice(0, 240), color: "#ffffff",
+    ...(isEmbeddedData ? { imageData: source } : { imageId: source })
+  };
+}
+
+function distanceToSegment(point: StrokePoint, start: StrokePoint, end: StrokePoint): number {
+  const dx=end.x-start.x, dy=end.y-start.y, len2=dx*dx+dy*dy;
+  if(len2===0) return Math.hypot(point.x-start.x, point.y-start.y);
+  const t=clamp(((point.x-start.x)*dx+(point.y-start.y)*dy)/len2,0,1);
+  return Math.hypot(point.x-(start.x+t*dx),point.y-(start.y+t*dy));
+}
+function distanceToPolyline(point: StrokePoint, line: StrokePoint[]): number {
+  if(line.length===1) return Math.hypot(point.x-line[0].x,point.y-line[0].y);
+  let nearest=Number.POSITIVE_INFINITY;
+  for(let i=0;i<line.length-1;i++) nearest=Math.min(nearest,distanceToSegment(point,line[i],line[i+1]));
+  return nearest;
+}
+/** Erases only the portions of freehand strokes touched by the eraser path. */
+export function eraseStrokes(items: Item[], eraserPath: StrokePoint[], eraserRadius: number): { items: Item[]; changed: boolean } {
+  if(!eraserPath.length || !Number.isFinite(eraserRadius) || eraserRadius<=0) return {items,changed:false};
+  const next: Item[]=[]; let changed=false;
+  for(const item of items){
+    if(item.type!=="stroke" || !item.points || item.points.length<2){next.push(item);continue;}
+    const brush=item.brush??"pencil", width=item.strokeWidth??BRUSH_STYLES[brush].width, threshold=eraserRadius+width/2;
+    const points=item.points.map(p=>({x:item.x+p.x,y:item.y+p.y}));
+    const fragments: StrokePoint[][]=[]; let current: StrokePoint[]=[]; let touched=false;
+    for(let segment=0;segment<points.length-1;segment++){
+      const a=points[segment],z=points[segment+1],length=Math.hypot(z.x-a.x,z.y-a.y);
+      const spacing=Math.max(1,Math.min(6,threshold*.35)),steps=Math.max(1,Math.ceil(length/spacing));
+      for(let step=segment===0?0:1;step<=steps;step++){
+        const t=step/steps,p={x:a.x+(z.x-a.x)*t,y:a.y+(z.y-a.y)*t};
+        if(distanceToPolyline(p,eraserPath)<=threshold){touched=true;if(current.length>=2)fragments.push(current);current=[];}
+        else if(!current.length || Math.hypot(p.x-current[current.length-1].x,p.y-current[current.length-1].y)>.01) current.push(p);
+      }
+    }
+    if(!touched){next.push(item);continue;}
+    changed=true;if(current.length>=2)fragments.push(current);
+    for(let i=0;i<fragments.length;i++){const part=createStroke(fragments[i],item.color,brush,width);if(part){if(i===0)part.id=item.id;next.push(part);}}
+  }
+  return {items:changed?next:items,changed};
 }
 
 export function starter(): Item[] {
@@ -121,7 +180,14 @@ export function validate(value: unknown): Item[] | null {
       return null;
     }
 
+    if (item.type === "image") {
+      const validData = typeof item.imageData === "string" && item.imageData.length <= MAX_IMAGE_DATA_LENGTH && /^data:image\/(?:png|jpeg|webp|gif|bmp);base64,[a-z0-9+/=]+$/i.test(item.imageData);
+      const validId = typeof item.imageId === "string" && /^[a-z0-9_-]{1,128}$/i.test(item.imageId);
+      if (!validData && !validId) return null;
+    }
+
     if (item.type === "stroke") {
+      if (item.strokeWidth !== undefined && (typeof item.strokeWidth !== "number" || !Number.isFinite(item.strokeWidth))) return null;
       const points = item.points;
       if (
         !["pencil", "marker", "highlighter"].includes(String(item.brush)) ||
@@ -152,8 +218,10 @@ export function validate(value: unknown): Item[] | null {
       color,
       ...(item.type === "stroke" ? {
         brush: item.brush as BrushKind,
-        points: (item.points as StrokePoint[]).map((point) => ({ x: point.x, y: point.y }))
-      } : {})
+        points: (item.points as StrokePoint[]).map((point) => ({ x: point.x, y: point.y })),
+        ...(typeof item.strokeWidth === "number" ? { strokeWidth: clamp(item.strokeWidth, MIN_STROKE_WIDTH, MAX_STROKE_WIDTH) } : {})
+      } : {}),
+      ...(item.type === "image" ? { ...(typeof item.imageId === "string" ? { imageId: item.imageId } : {}), ...(typeof item.imageData === "string" ? { imageData: item.imageData } : {}) } : {})
     });
   }
 
@@ -182,13 +250,17 @@ export function toSvg(items: Item[]): string {
 
     if (item.type === "stroke") {
       const brush = BRUSH_STYLES[item.brush ?? "pencil"];
+      const strokeWidth = item.strokeWidth ?? brush.width;
       const points = item.points ?? [];
       const path = points.map((point, index) => (index === 0 ? "M " : "L ") +
         (item.x + point.x) + " " + (item.y + point.y)).join(" ");
       return '<path d="' + path + '" fill="none" stroke="' + item.color +
-        '" stroke-width="' + brush.width + '" stroke-opacity="' + brush.opacity +
+        '" stroke-width="' + strokeWidth + '" stroke-opacity="' + brush.opacity +
         '" stroke-linecap="round" stroke-linejoin="round"/>';
     }
+    if (item.type === "image") return item.imageData
+      ? '<image x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" href="' + escapeXml(item.imageData) + '" preserveAspectRatio="xMidYMid meet"/>'
+      : '<rect x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" fill="#f3f1ed"/>';
     if (item.type === "line") {
       return '<line x1="' + item.x + '" y1="' + item.y + '" x2="' +
         (item.x + item.width) + '" y2="' + (item.y + item.height) +
