@@ -5,7 +5,7 @@
  import {renderMarkdown} from "../lib/markdown";
 
  type DocKind="markdown"|"text"|"image"|"pdf";
- type Entry={name:string;path:string;isDir:boolean;isMarkdown:boolean;extension:string;kind:DocKind};
+ type Entry={name:string;path:string;isDir:boolean;isMarkdown:boolean;extension:string;kind:DocKind|"folder"};
  type Row=Entry & {depth:number};
  type OpenTab={path:string;name:string;extension:string;kind:DocKind};
  type RecentPayload={path:string;title:string;kind:string};
@@ -47,6 +47,7 @@
  });
  function extensionOf(path:string){return (path.split(".").pop()??"").toLowerCase();}
  function nameOf(path:string){return path.split("/").pop()??path;}
+ function kindOfExtension(ext:string):DocKind{return ext==="md"||ext==="markdown"?"markdown":["png","jpg","jpeg","webp","gif","bmp"].includes(ext)?"image":ext==="pdf"?"pdf":"text";}
  async function refresh(){
   if(!root)return;
   busy=true;error="";
@@ -95,13 +96,13 @@
    savedContent=content;savedAt=new Date().toLocaleTimeString("ru-RU");error="";return true;
   }catch(e){error=String(e);return false;}
  }
- async function openPath(path:string){
-  if(!path||!root)return;
-  if(path===selectedPath)return;
-  if(dirty&&!(await saveCurrent()))return;
+ async function openPath(path:string):Promise<boolean>{
+  if(!path||!root)return false;
+  if(path===selectedPath)return true;
+  if(dirty&&!(await saveCurrent()))return false;
   const ext=extensionOf(path);
   const entry=children[""]?.find(v=>v.path===path);
-  const kind:DocKind=entry?.kind??(ext==="md"||ext==="markdown"?"markdown":["png","jpg","jpeg","webp","gif","bmp"].includes(ext)?"image":ext==="pdf"?"pdf":"text");
+  const kind:DocKind=entry&&!entry.isDir?entry.kind as DocKind:kindOfExtension(ext);
   try{
    let nextContent="",nextAsset="";
    if(kind==="image"||kind==="pdf"){
@@ -114,7 +115,8 @@
    const tab:OpenTab={path,name,extension:ext,kind};
    if(!tabs.some(v=>v.path===path))tabs=[...tabs,tab];
    onRecentlyOpened?.({path,title:name,kind:ext||kind});
-  }catch(e){error=String(e);}
+   return true;
+  }catch(e){error=String(e);return false;}
  }
  async function openFile(entry:Entry){if(entry.isDir)return;await openPath(entry.path);}
  async function handlePreviewClick(event:MouseEvent){
@@ -133,7 +135,7 @@
   const currentFolder=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
   if(currentFolder&&!path.includes("/"))candidates.unshift(currentFolder+"/"+(path.toLowerCase().endsWith(".md")?path:path+".md"));
   for(const candidate of [...new Set(candidates)]){
-   try{await openPath(candidate);return;}catch{/* Try the next vault-relative candidate. */}
+   if(await openPath(candidate))return;
   }
   error="Связанная заметка не найдена: "+path;
  }
