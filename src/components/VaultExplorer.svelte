@@ -96,6 +96,7 @@
   const snapshot=content;
   if(!path||snapshot===savedContent)return true;
   const operation=writeQueue.then(async()=>{
+   if(selectedPath===path&&snapshot===savedContent)return true;
    saving=true;
    try{
     await invoke("vault_write_file",{root,relativePath:path,content:snapshot});
@@ -358,6 +359,7 @@
  .document-actions button.save-md{background:#222;color:white;border-color:#222}
  .document-actions button:disabled{opacity:.4;cursor:not-allowed}
  .document-actions button.danger{color:#b51f2d}
+ .document-actions .autosave-state{align-self:center;font:7px ui-monospace,monospace;color:#9a968e;white-space:nowrap}
  .format-label{align-self:center;font:7px ui-monospace,monospace;color:#aaa}
  .markdown-source{flex:1;width:100%;min-height:0;resize:none;border:0;outline:0;padding:24px 28px;font:13px/1.8 ui-monospace,monospace;color:#383632;background:#fff}
  .markdown-preview{flex:1;overflow:auto;padding:22px 30px;color:#383632;font-size:13px;line-height:1.8}
