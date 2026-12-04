@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderMarkdown } from "../src/lib/markdown";
 import {
   COLORS, HEIGHT, MAX_ITEMS, MAX_TEXT_LENGTH, MAX_STROKE_POINTS, WIDTH,
-  BRUSH_STYLES, createItem, createStroke, starter, toSvg, validate, type Item
+  BRUSH_STYLES, createImageItem, createItem, createStroke, eraseStrokes, starter, toSvg, validate, type Item
 } from "../src/lib/board";
 
 describe("board model", () => {
@@ -30,6 +30,7 @@ describe("board model", () => {
     ], "#e52d3d", "marker")!;
     expect(stroke.type).toBe("stroke");
     expect(stroke.brush).toBe("marker");
+    expect(stroke.strokeWidth).toBe(BRUSH_STYLES.marker.width);
     expect(stroke.color).toBe("#e52d3d");
     expect(stroke.x).toBe(100);
     expect(stroke.y).toBe(80);
@@ -37,6 +38,25 @@ describe("board model", () => {
     expect(validate([stroke])).toEqual([stroke]);
     expect(BRUSH_STYLES.highlighter.width).toBeGreaterThan(BRUSH_STYLES.pencil.width);
     expect(toSvg([stroke])).toContain('stroke-width="6"');
+    const custom=createStroke([{x:10,y:10},{x:50,y:20}],"#202020","pencil",18)!;
+    expect(custom.strokeWidth).toBe(18);expect(toSvg([custom])).toContain('stroke-width="18"');
+    expect(validate([{...custom,strokeWidth:1000}])?.[0].strokeWidth).toBe(64);
+  });
+
+  it("erases only the contacted segment and preserves the remaining fragments",()=>{
+    const stroke=createStroke([{x:10,y:50},{x:90,y:50}],"#202020","pencil",4)!;
+    const untouched=createStroke([{x:10,y:100},{x:90,y:100}],"#e52d3d","marker")!;
+    const result=eraseStrokes([stroke,untouched],[{x:50,y:20},{x:50,y:80}],5);
+    expect(result.changed).toBe(true);expect(result.items).toHaveLength(3);
+    expect(result.items[0].x+result.items[0].width).toBeLessThan(50);
+    expect(result.items[1].x).toBeGreaterThan(50);expect(result.items[2]).toEqual(untouched);
+    expect(result.items[0].strokeWidth).toBe(4);
+  });
+
+  it("does not alter strokes outside the eraser path",()=>{
+    const stroke=createStroke([{x:10,y:50},{x:90,y:50}],"#202020","pencil")!;
+    const result=eraseStrokes([stroke],[{x:50,y:300}],8);
+    expect(result.changed).toBe(false);expect(result.items[0]).toBe(stroke);
   });
 
   it("limits stroke points and rejects malformed drawing data", () => {
@@ -46,6 +66,13 @@ describe("board model", () => {
     expect(validate([{ ...stroke, brush: "airbrush" }])).toBeNull();
     expect(validate([{ ...stroke, points: [{ x: Number.POSITIVE_INFINITY, y: 0 }, { x: 1, y: 1 }] }])).toBeNull();
     expect(createStroke([{ x: 4, y: 4 }], "#202020", "pencil")).toBeNull();
+  });
+
+  it("creates and validates an embedded image object",()=>{
+    const image=createImageItem("data:image/png;base64,iVBORw0KGgo=",100,90,1200,800,"photo.png");
+    expect(image.type).toBe("image");expect(image.width).toBeLessThanOrEqual(560);expect(image.height).toBeLessThanOrEqual(420);
+    expect(validate([image])).toEqual([image]);expect(toSvg([image])).toContain('<image x="');
+    expect(validate([{...image,imageData:"javascript:alert(1)"}])).toBeNull();
   });
 
   it("clamps negative placement and rejects non-finite coordinates", () => {

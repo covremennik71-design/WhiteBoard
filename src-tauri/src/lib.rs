@@ -348,7 +348,7 @@ pub fn run() {
             vault_create_entry, vault_rename_entry, vault_move_entry, vault_delete_entry
         ])
         .run(tauri::generate_context!())
-        .expect("fallmuz2 failed to start");
+        .expect("WhiteBoardMBC failed to start");
 }
 
 #[cfg(test)]

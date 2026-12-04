@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 #include <vector>
-namespace fallmuz {
+namespace whiteboardmbc {
 struct Rect{double x;double y;double width;double height;};
 struct Bounds{double left;double top;double right;double bottom;double width;double height;};
 Rect normalized(Rect rect);

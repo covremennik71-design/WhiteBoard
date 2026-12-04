@@ -22,6 +22,11 @@ describe("layout-independent keyboard shortcuts", () => {
     expect(keyboardAction({ code: "NumpadSubtract", ctrlKey: true, metaKey: false, shiftKey: false })).toBe("zoom-out");
   });
 
+  it("maps the physical E key to eraser on any layout",()=>{
+    expect(keyboardAction({code:"KeyE",ctrlKey:false,metaKey:false,shiftKey:false})).toBe("tool:erase");
+    expect(keyboardAction({code:"KeyE",ctrlKey:true,metaKey:false,shiftKey:false})).toBeNull();
+  });
+
   it("supports editing and tool shortcuts without modifier keys", () => {
     expect(keyboardAction({ code: "KeyP", ctrlKey: false, metaKey: false, shiftKey: false })).toBe("tool:para");
     expect(keyboardAction({ code: "KeyT", ctrlKey: false, metaKey: false, shiftKey: false })).toBe("tool:text");

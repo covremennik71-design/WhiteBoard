@@ -9,6 +9,7 @@ export type ShortcutAction =
   | "deselect"
   | "tool:select"
   | "tool:draw"
+  | "tool:erase"
   | "tool:note"
   | "tool:rect"
   | "tool:para"
@@ -41,6 +42,7 @@ export function keyboardAction(
   switch (event.code) {
     case "KeyV": return "tool:select";
     case "KeyB": return "tool:draw";
+    case "KeyE": return "tool:erase";
     case "KeyN": return "tool:note";
     case "KeyR": return "tool:rect";
     case "KeyP": return "tool:para";
