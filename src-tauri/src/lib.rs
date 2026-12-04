@@ -15,9 +15,11 @@ struct VaultEntry {
     kind: String,
 }
 
-
 fn extension_of(path: &Path) -> String {
-    path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase()
+    path.extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }
 
 fn kind_for_extension(extension: &str) -> Option<&'static str> {
@@ -54,9 +56,12 @@ fn encode_base64(bytes: &[u8]) -> String {
 
 fn asset_mime(extension: &str) -> Option<&'static str> {
     match extension {
-        "png" => Some("image/png"), "jpg" | "jpeg" => Some("image/jpeg"),
-        "webp" => Some("image/webp"), "gif" => Some("image/gif"),
-        "bmp" => Some("image/bmp"), "pdf" => Some("application/pdf"),
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "bmp" => Some("image/bmp"),
+        "pdf" => Some("application/pdf"),
         _ => None,
     }
 }
@@ -82,7 +87,22 @@ fn existing_inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if rel.as_os_str().is_empty() {
         return Err("The vault root itself cannot be changed".into());
     }
-    let path = fs::canonicalize(root.join(rel)).map_err(|e| format!("Path not found: {e}"))?;
+
+    // Reject symlinks in every path segment, not just at the final target.
+    let mut candidate = root.to_path_buf();
+    for component in rel.components() {
+        let Component::Normal(segment) = component else {
+            return Err("Invalid vault path".into());
+        };
+        candidate.push(segment);
+        let metadata = fs::symlink_metadata(&candidate)
+            .map_err(|e| format!("Path not found: {e}"))?;
+        if metadata.file_type().is_symlink() {
+            return Err("Symbolic links are not supported inside the vault".into());
+        }
+    }
+
+    let path = fs::canonicalize(candidate).map_err(|e| format!("Path not found: {e}"))?;
     if !path.starts_with(root) {
         return Err("Path is outside the selected vault".into());
     }
@@ -96,13 +116,37 @@ fn parent_inside(root: &Path, relative: &str) -> Result<(PathBuf, String), Strin
     let parent = if parent_rel.as_os_str().is_empty() {
         root.to_path_buf()
     } else {
-        let p = fs::canonicalize(root.join(parent_rel)).map_err(|e| format!("Invalid parent folder: {e}"))?;
-        if !p.starts_with(root) || !p.is_dir() {
-            return Err("Parent folder is outside the vault".into());
+        let p = existing_inside(root, &parent_rel.to_string_lossy())?;
+        if !p.is_dir() {
+            return Err("Parent path is not a folder".into());
         }
         p
     };
     Ok((parent, name))
+}
+
+fn validate_entry_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty()
+        || name != name.trim()
+        || name.chars().count() > 100
+        || name.chars().any(|ch| ch.is_control() || "<>:\"/\\|?*".contains(ch))
+        || name.ends_with('.')
+        || name.ends_with(' ')
+    {
+        return Err("The name contains invalid characters or whitespace".into());
+    }
+
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    );
+    if reserved {
+        return Err("This name is reserved by the operating system".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -126,7 +170,12 @@ fn vault_read_dir(root: String, relative_path: String) -> Result<Vec<VaultEntry>
         let extension = extension_of(&item.path());
         let kind = if is_dir { None } else { kind_for_extension(&extension) };
         if is_dir || kind.is_some() {
-            entries.push(VaultEntry { name, path: relative, is_dir, is_markdown: kind == Some("markdown"), extension, kind: kind.unwrap_or("folder").to_string() });
+            entries.push(VaultEntry {
+                name, path: relative, is_dir,
+                is_markdown: kind == Some("markdown"),
+                extension,
+                kind: kind.unwrap_or("folder").to_string(),
+            });
         }
     }
     entries.sort_by(|a,b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -141,22 +190,37 @@ fn vault_read_file(root: String, relative_path: String) -> Result<String, String
         return Err("This document format cannot be opened as text".into());
     }
     let metadata = fs::metadata(&path).map_err(|e| e.to_string())?;
-    if metadata.len() > 5 * 1024 * 1024 { return Err("Text document exceeds 5 MB".into()); }
-    fs::read_to_string(path).map_err(|e| format!("Cannot read text document: {e}"))
+    if metadata.len() > 5 * 1024 * 1024 {
+        return Err("Text document exceeds 5 MB".into());
+    }
+    let content = fs::read_to_string(path).map_err(|e| format!("Cannot read text document: {e}"))?;
+    if content.len() > 5 * 1024 * 1024 {
+        return Err("Text document exceeds 5 MB".into());
+    }
+    Ok(content)
 }
 
 #[tauri::command]
 fn vault_write_file(root: String, relative_path: String, content: String) -> Result<(), String> {
-    if content.len() > 5 * 1024 * 1024 { return Err("Text document exceeds 5 MB".into()); }
+    if content.len() > 5 * 1024 * 1024 {
+        return Err("Text document exceeds 5 MB".into());
+    }
     let root = vault_root(&root)?;
     let (parent, name) = parent_inside(&root, &relative_path)?;
-    if !is_editable_extension(&extension_of(Path::new(&name))) { return Err("This document format cannot be edited as text".into()); }
-    let target = parent.join(name);
-    if target.exists() {
-        let actual = fs::canonicalize(&target).map_err(|e| e.to_string())?;
-        if !actual.starts_with(&root) || !actual.is_file() { return Err("Invalid Markdown target".into()); }
+    if !is_editable_extension(&extension_of(Path::new(&name))) {
+        return Err("This document format cannot be edited as text".into());
     }
-    fs::write(target, content).map_err(|e| format!("Cannot save Markdown file: {e}"))
+    let target = parent.join(&name);
+    if let Ok(metadata) = fs::symlink_metadata(&target) {
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err("Invalid document target".into());
+        }
+        let actual = fs::canonicalize(&target).map_err(|e| e.to_string())?;
+        if !actual.starts_with(&root) {
+            return Err("Path is outside the selected vault".into());
+        }
+    }
+    fs::write(target, content).map_err(|e| format!("Cannot save text document: {e}"))
 }
 
 #[tauri::command]
@@ -167,7 +231,9 @@ fn vault_read_asset(root: String, relative_path: String) -> Result<String, Strin
     let extension = extension_of(&path);
     let mime = asset_mime(&extension).ok_or("Only PDF and image previews are supported")?;
     let metadata = fs::metadata(&path).map_err(|e| e.to_string())?;
-    if !metadata.is_file() || metadata.len() > MAX_ASSET_BYTES { return Err("Preview file exceeds the 20 MB limit".into()); }
+    if !metadata.is_file() || metadata.len() > MAX_ASSET_BYTES {
+        return Err("Preview file exceeds the 20 MB limit".into());
+    }
     let bytes = fs::read(path).map_err(|e| format!("Cannot read preview file: {e}"))?;
     Ok(format!("data:{mime};base64,{}", encode_base64(&bytes)))
 }
@@ -175,21 +241,31 @@ fn vault_read_asset(root: String, relative_path: String) -> Result<String, Strin
 #[tauri::command]
 fn vault_create_entry(root: String, parent_path: String, name: String, entry_type: String) -> Result<String, String> {
     let root = vault_root(&root)?;
-    if name.trim().is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." {
-        return Err("Enter a valid name without path separators".into());
-    }
-    let parent = if parent_path.is_empty() { root.clone() } else {
+    validate_entry_name(&name)?;
+    let parent = if parent_path.is_empty() {
+        root.clone()
+    } else {
         let p = existing_inside(&root, &parent_path)?;
-        if !p.is_dir() || !p.starts_with(&root) { return Err("Invalid parent folder".into()); }
+        if !p.is_dir() || !p.starts_with(&root) {
+            return Err("Invalid parent folder".into());
+        }
         p
     };
     let safe_name = if entry_type == "file" && !name.contains('.') { format!("{name}.md") } else { name };
-    if entry_type == "file" && !is_editable_extension(&extension_of(Path::new(&safe_name))) { return Err("Unsupported document format".into()); }
+    if entry_type == "file" && !is_editable_extension(&extension_of(Path::new(&safe_name))) {
+        return Err("Unsupported document format".into());
+    }
     let target = parent.join(&safe_name);
-    if target.exists() { return Err("An item with this name already exists".into()); }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("An item with this name already exists".into());
+    }
     match entry_type.as_str() {
         "folder" => fs::create_dir(&target).map_err(|e| e.to_string())?,
-        "file" => fs::write(&target, "# New note\n\n").map_err(|e| e.to_string())?,
+        "file" => {
+            let extension = extension_of(Path::new(&safe_name));
+            let initial = if extension == "md" || extension == "markdown" { "# New note\n\n" } else { "" };
+            fs::write(&target, initial).map_err(|e| e.to_string())?;
+        }
         _ => return Err("Unknown entry type".into()),
     }
     let rel = target.strip_prefix(&root).map_err(|e| e.to_string())?;
@@ -199,21 +275,60 @@ fn vault_create_entry(root: String, parent_path: String, name: String, entry_typ
 #[tauri::command]
 fn vault_rename_entry(root: String, relative_path: String, new_name: String) -> Result<String, String> {
     let root = vault_root(&root)?;
-    if new_name.trim().is_empty() || new_name.contains('/') || new_name.contains('\\') || new_name == "." || new_name == ".." {
-        return Err("Enter a valid new name".into());
-    }
     let source = existing_inside(&root, &relative_path)?;
     let original_extension = extension_of(&source);
     let final_name = if source.is_file() && !new_name.contains('.') && !original_extension.is_empty() {
         format!("{new_name}.{original_extension}")
-    } else { new_name };
+    } else {
+        new_name
+    };
+    validate_entry_name(&final_name)?;
     let final_extension = extension_of(Path::new(&final_name));
-    if source.is_file() && kind_for_extension(&final_extension).is_none() { return Err("Unsupported document format".into()); }
-    if source.is_file() && kind_for_extension(&final_extension) != kind_for_extension(&original_extension) { return Err("A rename must keep the same document format category".into()); }
+    if source.is_file() && kind_for_extension(&final_extension).is_none() {
+        return Err("Unsupported document format".into());
+    }
+    if source.is_file() && kind_for_extension(&final_extension) != kind_for_extension(&original_extension) {
+        return Err("A rename must keep the same document format category".into());
+    }
     let target = source.parent().ok_or("Cannot rename vault root")?.join(final_name);
-    if target.exists() { return Err("An item with this name already exists".into()); }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("An item with this name already exists".into());
+    }
     fs::rename(&source, &target).map_err(|e| e.to_string())?;
     Ok(target.strip_prefix(&root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/"))
+}
+
+#[tauri::command]
+fn vault_move_entry(root: String, relative_path: String, destination_path: String) -> Result<String, String> {
+    let root = vault_root(&root)?;
+    let source = existing_inside(&root, &relative_path)?;
+    let destination = if destination_path.is_empty() {
+        root.clone()
+    } else {
+        let path = existing_inside(&root, &destination_path)?;
+        if !path.is_dir() {
+            return Err("Destination must be an existing folder inside the vault".into());
+        }
+        path
+    };
+
+    if source.is_dir() && destination.starts_with(&source) {
+        return Err("A folder cannot be moved into itself or one of its descendants".into());
+    }
+
+    let name = source.file_name().ok_or("Cannot move the vault root")?;
+    let target = destination.join(name);
+    if target == source {
+        return Ok(source.strip_prefix(&root).map_err(|e| e.to_string())?
+            .to_string_lossy().replace('\\', "/"));
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("An item with this name already exists in the destination folder".into());
+    }
+
+    fs::rename(&source, &target).map_err(|e| format!("Cannot move vault item: {e}"))?;
+    Ok(target.strip_prefix(&root).map_err(|e| e.to_string())?
+        .to_string_lossy().replace('\\', "/"))
 }
 
 #[tauri::command]
@@ -230,8 +345,29 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             vault_read_dir, vault_read_file, vault_read_asset, vault_write_file,
-            vault_create_entry, vault_rename_entry, vault_delete_entry
+            vault_create_entry, vault_rename_entry, vault_move_entry, vault_delete_entry
         ])
         .run(tauri::generate_context!())
         .expect("fallmuz2 failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{safe_relative, validate_entry_name};
+
+    #[test]
+    fn vault_paths_reject_parent_traversal_and_accept_relative_files() {
+        assert!(safe_relative("../outside.md").is_err());
+        assert!(safe_relative("Folder/../../outside.md").is_err());
+        assert!(safe_relative("Folder/Plan.md").is_ok());
+    }
+
+    #[test]
+    fn entry_names_are_portable_and_safe() {
+        assert!(validate_entry_name("Research & Ideas").is_ok());
+        assert!(validate_entry_name("Заметки.md").is_ok());
+        assert!(validate_entry_name("bad:name").is_err());
+        assert!(validate_entry_name("trailing.").is_err());
+        assert!(validate_entry_name("CON.md").is_err());
+    }
 }

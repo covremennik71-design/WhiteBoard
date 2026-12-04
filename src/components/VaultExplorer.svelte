@@ -3,6 +3,7 @@
  import {invoke} from "@tauri-apps/api/core";
  import {open} from "@tauri-apps/plugin-dialog";
  import {renderMarkdown} from "../lib/markdown";
+ import {normalizeVaultPath,parentVaultPath,remapVaultPath} from "../lib/vault-path";
 
  type DocKind="markdown"|"text"|"image"|"pdf";
  type Entry={name:string;path:string;isDir:boolean;isMarkdown:boolean;extension:string;kind:DocKind|"folder"};
@@ -34,6 +35,7 @@
  let savedAt=$state("");
  let saving=$state(false);
  let writeQueue:Promise<void>=Promise.resolve();
+ let navigationVersion=0;
  let poll:ReturnType<typeof setInterval>|undefined;
  let handledRequestToken=0;
  const isTauri=typeof window!=="undefined" && "__TAURI_INTERNALS__" in window;
@@ -54,38 +56,49 @@
  function nameOf(path:string){return path.split("/").pop()??path;}
  function kindOfExtension(ext:string):DocKind{return ext==="md"||ext==="markdown"?"markdown":["png","jpg","jpeg","webp","gif","bmp"].includes(ext)?"image":ext==="pdf"?"pdf":"text";}
  async function refresh(){
-  if(!root)return;
+  if(!root||busy)return;
   busy=true;error="";
+  const selectedAtStart=selectedPath;
+  const expandedAtStart=[...expanded];
   try{
    const next:Record<string,Entry[]>={"":await invoke<Entry[]>("vault_read_dir",{root,relativePath:""})};
    const validExpanded=new Set<string>();
-   for(const path of expanded){
+   for(const path of expandedAtStart){
     try{next[path]=await invoke<Entry[]>("vault_read_dir",{root,relativePath:path});validExpanded.add(path);}
     catch{/* A directory may have been moved or removed externally. */}
    }
    children=next;expanded=validExpanded;
-   if(selectedPath&&!dirty&&(selectedKind==="markdown"||selectedKind==="text")){
-    try{const latest=await invoke<string>("vault_read_file",{root,relativePath:selectedPath});content=latest;savedContent=latest;}
-    catch{closeActiveDocument();}
+   if(selectedAtStart&&selectedPath===selectedAtStart&&!dirty&&(selectedKind==="markdown"||selectedKind==="text")){
+    try{
+     const latest=await invoke<string>("vault_read_file",{root,relativePath:selectedAtStart});
+     if(selectedPath===selectedAtStart&&!dirty){content=latest;savedContent=latest;}
+    }catch{
+     if(selectedPath===selectedAtStart&&!dirty){
+      tabs=tabs.filter(tab=>tab.path!==selectedAtStart);
+      closeActiveDocument();
+     }
+    }
    }
   }catch(e){error=String(e);}
   finally{busy=false;}
- }
+}
  function openStandalone(){if(selectedKind!=="markdown")return;mode="preview";onStandaloneChange?.(true);}
  function closeActiveDocument(){
   selectedPath="";assetUrl="";content="";savedContent="";selectedExtension="";selectedKind="markdown";
  }
  async function chooseRoot(){
-  if(dirty&&!(await saveCurrent()))return;
+  if(!(await saveBeforeSwitch()))return;
+  navigationVersion++;
   if(!isTauri){error="Выбор папки доступен в настольной версии fallmuz2.";return;}
   try{
    const picked=await open({directory:true,multiple:false,title:"Выберите корневую папку хранилища"});
    if(typeof picked!=="string")return;
+   navigationVersion++;
    root=picked;localStorage.setItem("fallmuz2.vault.root",root);
-   children={};expanded=new Set();tabs=[];closeActiveDocument();
+   children={};expanded=new Set();tabs=[];selectedFolderPath="";closeActiveDocument();
    await refresh();
   }catch(e){error=String(e);}
- }
+}
  async function toggleFolder(entry:Entry){
   if(expanded.has(entry.path)){const next=new Set(expanded);next.delete(entry.path);expanded=next;return;}
   try{
@@ -94,111 +107,201 @@
    expanded=new Set([...expanded,entry.path]);selectedFolderPath=entry.path;
   }catch(e){error=String(e);}
  }
- async function saveCurrent():Promise<boolean>{
-  const path=selectedPath;
-  const snapshot=content;
-  if(!path)return true;
-  const operation=writeQueue.then(async()=>{
-   const latest=selectedPath===path?content:snapshot;
-   if(selectedPath===path&&latest===savedContent)return true;
+ async function revealPath(path:string){
+  const folders=path.split("/").slice(0,-1);
+  let current="";
+  for(const folder of folders){
+   current=current?current+"/"+folder:folder;
+   if(!children[current]){
+    const list=await invoke<Entry[]>("vault_read_dir",{root,relativePath:current});
+    children={...children,[current]:list};
+   }
+   expanded=new Set([...expanded,current]);
+  }
+ }
+ function saveCurrent():Promise<boolean>{
+  const pathToSave=selectedPath;
+  const submittedContent=content;
+  if(!pathToSave||!dirty)return Promise.resolve(true);
+  const writeSnapshot=async():Promise<boolean>=>{
    saving=true;
    try{
-    await invoke("vault_write_file",{root,relativePath:path,content:latest});
-    if(selectedPath===path)savedContent=latest;
-    savedAt=new Date().toLocaleTimeString("ru-RU");error="";return true;
-   }catch(e){if(selectedPath===path)error=String(e);return false;}
+    await invoke("vault_write_file",{root,relativePath:pathToSave,content:submittedContent});
+    if(selectedPath===pathToSave){
+     savedContent=submittedContent;
+     savedAt=new Date().toLocaleTimeString("ru-RU");
+    }
+    error="";return true;
+   }catch(e){if(selectedPath===pathToSave)error=String(e);return false;}
    finally{saving=false;}
-  });
-  writeQueue=operation.then(()=>undefined,()=>undefined);
-  return operation;
+  };
+  const pending=writeQueue.then(writeSnapshot,writeSnapshot);
+  writeQueue=pending.then(()=>undefined,()=>undefined);
+  return pending;
+ }
+ async function saveBeforeSwitch():Promise<boolean>{
+  await writeQueue;
+  let attempts=0;
+  while(dirty&&attempts<10){
+   const pathBefore=selectedPath;
+   if(!(await saveCurrent()))return false;
+   if(selectedPath!==pathBefore)return false;
+   attempts++;
+  }
+  if(dirty){error="Не удалось завершить сохранение: документ продолжает изменяться.";return false;}
+  return true;
  }
  async function openPath(path:string):Promise<boolean>{
   if(!path||!root)return false;
-  if(path===selectedPath)return true;
-  if(dirty&&!(await saveCurrent()))return false;
-  const ext=extensionOf(path);
-  const entry=children[""]?.find(v=>v.path===path);
-  const kind:DocKind=entry&&!entry.isDir?entry.kind as DocKind:kindOfExtension(ext);
+  const normalized=normalizeVaultPath("",path);
+  if(!normalized){error="Недопустимый путь внутри хранилища.";return false;}
+  if(normalized===selectedPath)return true;
+  const request=++navigationVersion;
+  if(!(await saveBeforeSwitch())||request!==navigationVersion)return false;
+  const ext=extensionOf(normalized);
+  const kind=kindOfExtension(ext);
   try{
    let nextContent="",nextAsset="";
    if(kind==="image"||kind==="pdf"){
-    nextAsset=await invoke<string>("vault_read_asset",{root,relativePath:path});
+    nextAsset=await invoke<string>("vault_read_asset",{root,relativePath:normalized});
    }else{
-    nextContent=await invoke<string>("vault_read_file",{root,relativePath:path});
+    nextContent=await invoke<string>("vault_read_file",{root,relativePath:normalized});
    }
-   const name=nameOf(path);
-   selectedPath=path;selectedKind=kind;selectedExtension=ext;content=nextContent;savedContent=nextContent;assetUrl=nextAsset;mode="edit";error="";
-   const tab:OpenTab={path,name,extension:ext,kind};
-   if(!tabs.some(v=>v.path===path))tabs=[...tabs,tab];
-   onRecentlyOpened?.({path,title:name,kind:ext||kind});
+   if(request!==navigationVersion)return false;
+   await revealPath(normalized);
+   if(request!==navigationVersion)return false;
+   if(dirty&&!(await saveBeforeSwitch()))return false;
+   if(request!==navigationVersion)return false;
+   const name=nameOf(normalized);
+   selectedPath=normalized;selectedFolderPath=parentVaultPath(normalized);
+   selectedKind=kind;selectedExtension=ext;content=nextContent;savedContent=nextContent;assetUrl=nextAsset;mode="edit";error="";
+   const tab:OpenTab={path:normalized,name,extension:ext,kind};
+   if(!tabs.some(v=>v.path===normalized))tabs=[...tabs,tab];
+   onRecentlyOpened?.({path:normalized,title:name,kind:ext||kind});
    return true;
-  }catch(e){error=String(e);return false;}
+  }catch(e){if(request===navigationVersion)error=String(e);return false;}
  }
+
  async function openFile(entry:Entry){if(entry.isDir)return;await openPath(entry.path);}
  async function handlePreviewClick(event:MouseEvent){
   const target=event.target as HTMLElement;
   const anchor=target.closest("a");
   const href=anchor?.getAttribute("href");
   if(!href)return;
-  let path="";
-  if(href.startsWith("vault:"))path=href.slice(6);
-  else if(!/^(https?:|mailto:|#)/i.test(href)&&href.toLowerCase().endsWith(".md")){
-   const currentFolder=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
-   path=href.startsWith("/")?href.slice(1):(currentFolder?currentFolder+"/":"")+href;
-  }else return;
+  const isWiki=href.startsWith("vault:");
+  if(!isWiki&&(/^(https?:|mailto:|#)/i.test(href)||!href.toLowerCase().split(/[?#]/,1)[0].endsWith(".md")))return;
+  let rawTarget=isWiki?href.slice(6):href;
+  rawTarget=rawTarget.split(/[?#]/,1)[0];
+  const resolved=normalizeVaultPath(isWiki&&rawTarget.includes("/")&&!rawTarget.startsWith("../")&&!rawTarget.startsWith("./")?"":selectedPath,rawTarget);
+  if(!resolved){event.preventDefault();error="Ссылка ведёт за пределы хранилища или содержит недопустимый путь.";return;}
   event.preventDefault();
-  const candidates=[path,path.toLowerCase().endsWith(".md")?path:path+".md"];
-  const currentFolder=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
-  if(currentFolder&&!path.includes("/"))candidates.unshift(currentFolder+"/"+(path.toLowerCase().endsWith(".md")?path:path+".md"));
+  const candidates=[resolved];
+  if(!resolved.toLowerCase().endsWith(".md"))candidates.push(resolved+".md");
+  if(isWiki&&!rawTarget.includes("/")&&!rawTarget.includes("\\")&&!rawTarget.startsWith("/")){
+   const rootTarget=normalizeVaultPath("",rawTarget);
+   if(rootTarget){
+    candidates.push(rootTarget);
+    if(!rootTarget.toLowerCase().endsWith(".md"))candidates.push(rootTarget+".md");
+   }
+  }
   for(const candidate of [...new Set(candidates)]){
    if(await openPath(candidate))return;
   }
-  error="Связанная заметка не найдена: "+path;
+  error="Связанная заметка не найдена: "+rawTarget;
  }
+
  async function activateTab(path:string){await openPath(path);}
  async function closeTab(path:string){
-  if(path===selectedPath&&dirty&&!(await saveCurrent()))return;
+  if(path===selectedPath&&!(await saveBeforeSwitch()))return;
   const remaining=tabs.filter(v=>v.path!==path);tabs=remaining;
   if(selectedPath===path){
+   navigationVersion++;
    closeActiveDocument();
    if(remaining.length)await openPath(remaining[remaining.length-1].path);
   }
  }
+
  async function createEntry(type:"file"|"folder"){
-  if(dirty&&!(await saveCurrent()))return;
+  if(!(await saveBeforeSwitch()))return;
+  navigationVersion++;
   const name=prompt(type==="file"?"Имя документа с расширением (например, Note.md или data.json)":"Имя новой папки");
   if(!name)return;
-  const parent=selectedFolderPath||(selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"");
+  const parent=selectedFolderPath||parentVaultPath(selectedPath);
   try{
    const path=await invoke<string>("vault_create_entry",{root,parentPath:parent,name,entryType:type});
    await refresh();
    if(type==="file")await openPath(path);
   }catch(e){error=String(e);}
  }
+
  async function renameEntry(path:string){
   if(!path)return;
-  if(path===selectedPath&&dirty&&!(await saveCurrent()))return;
   const current=nameOf(path);
-  const name=prompt("Новое имя",current);if(!name||name===current)return;
+  const name=prompt("Новое имя",current);
+  if(!name||name===current)return;
+  const selectedIsInside=selectedPath===path||selectedPath.startsWith(path+"/");
+  if(selectedIsInside&&!(await saveBeforeSwitch()))return;
+  navigationVersion++;
   try{
    const next=await invoke<string>("vault_rename_entry",{root,relativePath:path,newName:name});
-   tabs=tabs.map(tab=>tab.path===path?{...tab,path:next,name:nameOf(next),extension:extensionOf(next)}:tab);
-   if(selectedPath===path){selectedPath=next;selectedExtension=extensionOf(next);}
+   tabs=tabs.map(tab=>{
+    const mapped=remapVaultPath(tab.path,path,next);
+    return {...tab,path:mapped,name:nameOf(mapped),extension:extensionOf(mapped)};
+   });
+   selectedPath=remapVaultPath(selectedPath,path,next);
+   selectedFolderPath=remapVaultPath(selectedFolderPath,path,next);
+   expanded=new Set([...expanded].map(value=>remapVaultPath(value,path,next)));
+   children={};
+   if(selectedPath){selectedFolderPath=parentVaultPath(selectedPath);selectedExtension=extensionOf(selectedPath);selectedKind=kindOfExtension(selectedExtension);}
    await refresh();
-   if(selectedPath===next)onRecentlyOpened?.({path:next,title:nameOf(next),kind:selectedExtension});
+   if(selectedPath)onRecentlyOpened?.({path:selectedPath,title:nameOf(selectedPath),kind:selectedExtension});
   }catch(e){error=String(e);}
  }
+ async function moveEntry(path:string){
+  if(!path)return;
+  const currentParent=parentVaultPath(path);
+  const destinationInput=prompt("Папка назначения относительно корня хранилища (пусто — корень)",currentParent);
+  if(destinationInput===null)return;
+  const destinationRaw=destinationInput.trim().replace(/[\\/]+$/,"");
+  const destination=destinationRaw?normalizeVaultPath("",destinationRaw):"";
+  if(destinationRaw&&!destination){error="Укажите корректный путь папки внутри хранилища.";return;}
+  if(destination===currentParent)return;
+  const selectedIsInside=selectedPath===path||selectedPath.startsWith(path+"/");
+  if(selectedIsInside&&!(await saveBeforeSwitch()))return;
+  navigationVersion++;
+  try{
+   const next=await invoke<string>("vault_move_entry",{root,relativePath:path,destinationPath:destination});
+   tabs=tabs.map(tab=>{
+    const mapped=remapVaultPath(tab.path,path,next);
+    return {...tab,path:mapped,name:nameOf(mapped),extension:extensionOf(mapped)};
+   });
+   selectedPath=remapVaultPath(selectedPath,path,next);
+   selectedFolderPath=remapVaultPath(selectedFolderPath,path,next);
+   expanded=new Set([...expanded].map(value=>remapVaultPath(value,path,next)));
+   children={};
+   if(selectedPath){selectedFolderPath=parentVaultPath(selectedPath);selectedExtension=extensionOf(selectedPath);selectedKind=kindOfExtension(selectedExtension);}
+   await refresh();
+   if(selectedPath)onRecentlyOpened?.({path:selectedPath,title:nameOf(selectedPath),kind:selectedExtension});
+  }catch(e){error=String(e);}
+ }
+
  async function deleteEntry(path:string,isFolder=false){
   if(!path||!confirm(isFolder?"Удалить папку и всё её содержимое?":"Удалить выбранный документ?"))return;
+  const selectedIsInside=selectedPath===path||selectedPath.startsWith(path+"/");
+  if(selectedIsInside&&!(await saveBeforeSwitch()))return;
+  navigationVersion++;
   try{
    await invoke("vault_delete_entry",{root,relativePath:path});
-   tabs=tabs.filter(tab=>tab.path!==path&&(!isFolder||!tab.path.startsWith(path+"/")));
-   if(selectedPath===path||(isFolder&&selectedPath.startsWith(path+"/"))){closeActiveDocument();if(tabs.length)await openPath(tabs[tabs.length-1].path);}
+   tabs=tabs.filter(tab=>tab.path!==path&&!(isFolder&&tab.path.startsWith(path+"/")));
+   if(selectedPath===path||(isFolder&&selectedPath.startsWith(path+"/")))closeActiveDocument();
    if(selectedFolderPath===path||selectedFolderPath.startsWith(path+"/"))selectedFolderPath="";
-   expanded=new Set([...expanded].filter(p=>p!==path&&(!isFolder||!p.startsWith(path+"/"))));
+   expanded=new Set([...expanded].filter(p=>p!==path&&!(isFolder&&p.startsWith(path+"/"))));
+   children={};
    await refresh();
+   if(!selectedPath&&tabs.length)await openPath(tabs[tabs.length-1].path);
   }catch(e){error=String(e);}
  }
+
  $effect(()=>{
   const request=openRequest;
   const currentRoot=root;
@@ -279,9 +382,10 @@
       <div class="vault-row" style={"--depth:"+entry.depth}>
        {#if entry.isDir}
         <button class:expanded={expanded.has(entry.path)} class:chosen={selectedFolderPath===entry.path} class="tree-item folder" onclick={()=>{selectedFolderPath=entry.path;void toggleFolder(entry);}}><span>{expanded.has(entry.path)?"▾":"▸"}</span><b>▰</b>{entry.name}</button>
-        {#if selectedFolderPath===entry.path}<div class="tree-actions"><button title="Новый документ в папке" onclick={()=>createEntry("file")}>＋ ДОК</button><button title="Переименовать папку" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Удалить папку" onclick={()=>deleteEntry(entry.path,true)}>×</button></div>{/if}
+        {#if selectedFolderPath===entry.path}<div class="tree-actions"><button title="Новый документ в папке" onclick={()=>createEntry("file")}>＋ ДОК</button><button title="Переименовать папку" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Переместить папку" onclick={()=>moveEntry(entry.path)}>Переместить</button><button title="Удалить папку" onclick={()=>deleteEntry(entry.path,true)}>×</button></div>{/if}
        {:else}
         <button class:chosen={selectedPath===entry.path} class="tree-item file" onclick={()=>openFile(entry)}><span>·</span><b>{entry.extension.toUpperCase().slice(0,4)}</b>{entry.name}</button>
+        {#if selectedPath===entry.path}<div class="tree-actions"><button title="Переименовать документ" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Переместить документ" onclick={()=>moveEntry(entry.path)}>Переместить</button><button title="Удалить документ" onclick={()=>deleteEntry(entry.path)}>×</button></div>{/if}
        {/if}
       </div>
      {/each}
@@ -305,7 +409,7 @@
      <div class="document-actions">
       {#if selectedKind==="markdown"}<button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button><button onclick={openStandalone}>Открыть отдельно ↗</button>{:else if selectedKind==="text"}<span class="format-label">{selectedExtension.toUpperCase()} / TEXT</span>{/if}
       {#if selectedKind==="markdown"||selectedKind==="text"}<span class="autosave-state">{saving?"Сохраняю…":dirty?"Автосохранение…":savedAt?"Сохранено "+savedAt:"Автосохранение включено"}</span>{/if}
-      <button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button>
+      <button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button onclick={()=>moveEntry(selectedPath)}>Переместить</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button>
      </div>
     </div>
     {#if selectedKind==="image"}
