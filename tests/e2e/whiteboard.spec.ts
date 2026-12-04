@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 
-async function createPngBytes(page: Parameters<typeof test>[0] extends never ? never : any): Promise<Buffer> {
+async function createPngBytes(page: Page): Promise<Buffer> {
   const bytes = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 4;
