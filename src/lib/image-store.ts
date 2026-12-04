@@ -5,7 +5,7 @@ let databasePromise: Promise<IDBDatabase> | null = null;
 
 function openDatabase(): Promise<IDBDatabase> {
   if (databasePromise) return databasePromise;
-  databasePromise = new Promise((resolve, reject) => {
+  databasePromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
       reject(new Error("Хранилище изображений недоступно в этом окружении."));
       return;
@@ -23,7 +23,7 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onerror = () => reject(request.error ?? new Error("Не удалось открыть хранилище изображений."));
     request.onblocked = () => reject(new Error("Хранилище изображений занято другой вкладкой."));
   }).catch(error => { databasePromise = null; throw error; });
-  return databasePromise;
+  return databasePromise!;
 }
 
 function newAssetId(): string {
