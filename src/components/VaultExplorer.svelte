@@ -10,7 +10,7 @@
  type OpenTab={path:string;name:string;extension:string;kind:DocKind};
  type RecentPayload={path:string;title:string;kind:string};
  type OpenRequest={path:string;token:number};
- let {onClose,onRecentlyOpened,openRequest}:{
+ let {onClose,onRecentlyOpened,openRequest,standalone=false,onStandaloneChange}:{
   onClose:()=>void;
   onRecentlyOpened?:(entry:RecentPayload)=>void;
   openRequest?:OpenRequest|null;
@@ -242,6 +242,7 @@
    </div>
   </header>
   {#if mode==="preview"}
+   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
    <div class="markdown-preview standalone-preview" role="document" aria-label="Отдельный просмотр Markdown" tabindex="0" onclick={handlePreviewClick}>{@html preview}</div>
   {:else}
    <textarea class="markdown-source standalone-source" aria-label="Редактор Markdown" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
@@ -312,7 +313,8 @@
     {:else if selectedKind==="pdf"}
      <iframe class="pdf-preview" src={assetUrl} title={"Предпросмотр "+nameOf(selectedPath)}></iframe>
     {:else if selectedKind==="markdown"&&mode==="preview"}
-     <div class="markdown-preview" role="application" aria-label="Предпросмотр Markdown" tabindex="0" onclick={handlePreviewClick} onkeydown={()=>{}}>{@html preview}</div>
+     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
+      <div class="markdown-preview" role="application" aria-label="Предпросмотр Markdown" tabindex="0" onclick={handlePreviewClick} onkeydown={()=>{}}>{@html preview}</div>
     {:else}
      <textarea class="markdown-source" aria-label="Редактор документа" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
     {/if}
@@ -387,7 +389,6 @@
  .document-actions{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
  .document-actions button{padding:7px 8px}
  .document-actions button.active{background:#fff0f1;color:#b51f2d;border-color:#efc6c9}
- .document-actions button.save-md{background:#222;color:white;border-color:#222}
  .document-actions button:disabled{opacity:.4;cursor:not-allowed}
  .document-actions button.danger{color:#b51f2d}
  .document-actions .autosave-state{align-self:center;font:7px ui-monospace,monospace;color:#9a968e;white-space:nowrap}
