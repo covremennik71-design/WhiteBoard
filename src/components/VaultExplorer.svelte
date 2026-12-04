@@ -1,27 +1,38 @@
 <script lang="ts">
- import {onMount,onDestroy} from "svelte";
+ import {onMount} from "svelte";
  import {invoke} from "@tauri-apps/api/core";
  import {open} from "@tauri-apps/plugin-dialog";
  import {renderMarkdown} from "../lib/markdown";
 
- type Entry={name:string;path:string;isDir:boolean;isMarkdown:boolean};
+ type DocKind="markdown"|"text"|"image"|"pdf";
+ type Entry={name:string;path:string;isDir:boolean;isMarkdown:boolean;extension:string;kind:DocKind};
  type Row=Entry & {depth:number};
- let {onClose}:{onClose:()=>void}=$props();
+ type OpenTab={path:string;name:string;extension:string;kind:DocKind};
+ type RecentPayload={path:string;title:string;kind:string};
+ type OpenRequest={path:string;token:number};
+ let {onClose,onRecentlyOpened,openRequest}=$props<{
+  onClose:()=>void;
+  onRecentlyOpened?:(entry:RecentPayload)=>void;
+  openRequest?:OpenRequest|null;
+ }>();
  let root=$state("");
  let children=$state<Record<string,Entry[]>>({});
  let expanded=$state<Set<string>>(new Set());
  let selectedPath=$state("");
- let selectedFolderPath=$state("");
- let poll:ReturnType<typeof setInterval>|undefined;
+ let selectedKind=$state<DocKind>("markdown");
+ let selectedExtension=$state("md");
+ let tabs=$state<OpenTab[]>([]);
  let content=$state("");
  let savedContent=$state("");
+ let assetUrl=$state("");
  let mode=$state<"edit"|"preview">("edit");
  let busy=$state(false);
  let error=$state("");
  let savedAt=$state("");
- let timer:ReturnType<typeof setTimeout>|undefined;
+ let poll:ReturnType<typeof setInterval>|undefined;
+ let handledRequestToken=0;
  const isTauri=typeof window!=="undefined" && "__TAURI_INTERNALS__" in window;
- let dirty=$derived(content!==savedContent);
+ let dirty=$derived((selectedKind==="markdown"||selectedKind==="text")&&content!==savedContent);
  let preview=$derived(renderMarkdown(content));
  let rows=$derived.by(()=>{
   const result:Row[]=[];
@@ -34,6 +45,8 @@
   walk("",0);
   return result;
  });
+ function extensionOf(path:string){return (path.split(".").pop()??"").toLowerCase();}
+ function nameOf(path:string){return path.split("/").pop()??path;}
  async function refresh(){
   if(!root)return;
   busy=true;error="";
@@ -42,16 +55,18 @@
    const validExpanded=new Set<string>();
    for(const path of expanded){
     try{next[path]=await invoke<Entry[]>("vault_read_dir",{root,relativePath:path});validExpanded.add(path);}
-    catch{/* The folder may have been renamed or removed outside the app. */}
+    catch{/* A directory may have been moved or removed externally. */}
    }
    children=next;expanded=validExpanded;
-   if(selectedPath&&!dirty){
+   if(selectedPath&&!dirty&&(selectedKind==="markdown"||selectedKind==="text")){
     try{const latest=await invoke<string>("vault_read_file",{root,relativePath:selectedPath});content=latest;savedContent=latest;}
-    catch{selectedPath="";content="";savedContent="";}
+    catch{closeActiveDocument();}
    }
-  }
-  catch(e){error=String(e);}
+  }catch(e){error=String(e);}
   finally{busy=false;}
+ }
+ function closeActiveDocument(){
+  selectedPath="";assetUrl="";content="";savedContent="";selectedExtension="";selectedKind="markdown";
  }
  async function chooseRoot(){
   if(dirty&&!(await saveCurrent()))return;
@@ -60,7 +75,7 @@
    const picked=await open({directory:true,multiple:false,title:"Выберите корневую папку хранилища"});
    if(typeof picked!=="string")return;
    root=picked;localStorage.setItem("fallmuz2.vault.root",root);
-   children={};expanded=new Set();selectedPath="";selectedFolderPath="";content="";savedContent="";
+   children={};expanded=new Set();tabs=[];closeActiveDocument();
    await refresh();
   }catch(e){error=String(e);}
  }
@@ -69,9 +84,10 @@
   try{
    const list=await invoke<Entry[]>("vault_read_dir",{root,relativePath:entry.path});
    children={...children,[entry.path]:list};
-   expanded=new Set([...expanded,entry.path]);
+   expanded=new Set([...expanded,entry.path]);selectedFolderPath=entry.path;
   }catch(e){error=String(e);}
  }
+ let selectedFolderPath=$state("");
  async function saveCurrent():Promise<boolean>{
   if(!selectedPath||!dirty)return true;
   try{
@@ -79,13 +95,28 @@
    savedContent=content;savedAt=new Date().toLocaleTimeString("ru-RU");error="";return true;
   }catch(e){error=String(e);return false;}
  }
- async function openFile(entry:Entry){
+ async function openPath(path:string){
+  if(!path||!root)return;
+  if(path===selectedPath)return;
   if(dirty&&!(await saveCurrent()))return;
+  const ext=extensionOf(path);
+  const entry=children[""]?.find(v=>v.path===path);
+  const kind:DocKind=entry?.kind??(ext==="md"||ext==="markdown"?"markdown":["png","jpg","jpeg","webp","gif","bmp"].includes(ext)?"image":ext==="pdf"?"pdf":"text");
   try{
-   const text=await invoke<string>("vault_read_file",{root,relativePath:entry.path});
-   selectedPath=entry.path;selectedFolderPath=entry.path.includes("/")?entry.path.slice(0,entry.path.lastIndexOf("/")):"";content=text;savedContent=text;mode="edit";error="";
+   let nextContent="",nextAsset="";
+   if(kind==="image"||kind==="pdf"){
+    nextAsset=await invoke<string>("vault_read_asset",{root,relativePath:path});
+   }else{
+    nextContent=await invoke<string>("vault_read_file",{root,relativePath:path});
+   }
+   const name=nameOf(path);
+   selectedPath=path;selectedKind=kind;selectedExtension=ext;content=nextContent;savedContent=nextContent;assetUrl=nextAsset;mode="edit";error="";
+   const tab:OpenTab={path,name,extension:ext,kind};
+   if(!tabs.some(v=>v.path===path))tabs=[...tabs,tab];
+   onRecentlyOpened?.({path,title:name,kind:ext||kind});
   }catch(e){error=String(e);}
  }
+ async function openFile(entry:Entry){if(entry.isDir)return;await openPath(entry.path);}
  async function handlePreviewClick(event:MouseEvent){
   const target=event.target as HTMLElement;
   const anchor=target.closest("a");
@@ -102,58 +133,73 @@
   const currentFolder=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
   if(currentFolder&&!path.includes("/"))candidates.unshift(currentFolder+"/"+(path.toLowerCase().endsWith(".md")?path:path+".md"));
   for(const candidate of [...new Set(candidates)]){
-   try{
-    const text=await invoke<string>("vault_read_file",{root,relativePath:candidate});
-    selectedPath=candidate;content=text;savedContent=text;mode="edit";error="";return;
-   }catch{/* Try the next vault-relative candidate. */}
+   try{await openPath(candidate);return;}catch{/* Try the next vault-relative candidate. */}
   }
   error="Связанная заметка не найдена: "+path;
  }
+ async function activateTab(path:string){await openPath(path);}
+ async function closeTab(path:string){
+  if(path===selectedPath&&dirty&&!(await saveCurrent()))return;
+  const remaining=tabs.filter(v=>v.path!==path);tabs=remaining;
+  if(selectedPath===path){
+   closeActiveDocument();
+   if(remaining.length)await openPath(remaining[remaining.length-1].path);
+  }
+ }
  async function createEntry(type:"file"|"folder"){
   if(dirty&&!(await saveCurrent()))return;
-  const name=prompt(type==="file"?"Имя новой заметки (без .md можно)":"Имя новой папки");
+  const name=prompt(type==="file"?"Имя документа с расширением (например, Note.md или data.json)":"Имя новой папки");
   if(!name)return;
   const parent=selectedFolderPath||(selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"");
   try{
    const path=await invoke<string>("vault_create_entry",{root,parentPath:parent,name,entryType:type});
    await refresh();
-   if(type==="file"){const entry={name:path.split("/").pop()??name,path,isDir:false,isMarkdown:true};await openFile(entry);}
+   if(type==="file")await openPath(path);
   }catch(e){error=String(e);}
  }
  async function renameEntry(path:string){
   if(!path)return;
   if(path===selectedPath&&dirty&&!(await saveCurrent()))return;
-  const current=path.split("/").pop()??path;
+  const current=nameOf(path);
   const name=prompt("Новое имя",current);if(!name||name===current)return;
   try{
    const next=await invoke<string>("vault_rename_entry",{root,relativePath:path,newName:name});
-   if(selectedPath===path)selectedPath=next;
-   if(selectedFolderPath===path)selectedFolderPath=next;
+   tabs=tabs.map(tab=>tab.path===path?{...tab,path:next,name:nameOf(next),extension:extensionOf(next)}:tab);
+   if(selectedPath===path){selectedPath=next;selectedExtension=extensionOf(next);}
    await refresh();
+   if(selectedPath===next)onRecentlyOpened?.({path:next,title:nameOf(next),kind:selectedExtension});
   }catch(e){error=String(e);}
  }
  async function deleteEntry(path:string,isFolder=false){
-  if(!path||!confirm(isFolder?"Удалить папку и всё её содержимое?":"Удалить выбранный Markdown-файл?"))return;
+  if(!path||!confirm(isFolder?"Удалить папку и всё её содержимое?":"Удалить выбранный документ?"))return;
   try{
    await invoke("vault_delete_entry",{root,relativePath:path});
-   if(selectedPath===path||selectedPath.startsWith(path+"/")){selectedPath="";content="";savedContent="";}
+   tabs=tabs.filter(tab=>tab.path!==path&&(!isFolder||!tab.path.startsWith(path+"/")));
+   if(selectedPath===path||(isFolder&&selectedPath.startsWith(path+"/"))){closeActiveDocument();if(tabs.length)await openPath(tabs[tabs.length-1].path);}
    if(selectedFolderPath===path||selectedFolderPath.startsWith(path+"/"))selectedFolderPath="";
-   const next=new Set([...expanded].filter(p=>p!==path&&!p.startsWith(path+"/")));expanded=next;
+   expanded=new Set([...expanded].filter(p=>p!==path&&(!isFolder||!p.startsWith(path+"/"))));
    await refresh();
   }catch(e){error=String(e);}
  }
+ $effect(()=>{
+  const request=openRequest;
+  const currentRoot=root;
+  if(request&&currentRoot&&request.token!==handledRequestToken){
+   handledRequestToken=request.token;
+   void openPath(request.path);
+  }
+ });
  onMount(()=>{
   root=localStorage.getItem("fallmuz2.vault.root")??"";
   if(root)void refresh();
-  poll=setInterval(()=>{if(root&&!busy)void refresh();},5000);
+  poll=setInterval(()=>{if(root&&!busy)void refresh();},7000);
   const keys=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();void saveCurrent();}};
   window.addEventListener("keydown",keys);
-  return()=>{window.removeEventListener("keydown",keys);if(timer)clearTimeout(timer);if(poll)clearInterval(poll);};
+  return()=>{window.removeEventListener("keydown",keys);if(poll)clearInterval(poll);};
  });
- onDestroy(()=>{if(dirty)void saveCurrent();});
  $effect(()=>{
   const path=selectedPath,value=content;
-  if(!path||value===savedContent)return;
+  if(!path||(selectedKind!=="markdown"&&selectedKind!=="text")||value===savedContent)return;
   const id=setTimeout(()=>{void saveCurrent();},700);
   return()=>clearTimeout(id);
  });
@@ -161,18 +207,25 @@
 
 <section class="vault-panel">
  <header class="vault-top">
-  <div><small>LOCAL FILESYSTEM / VAULT</small><h1>Файловое хранилище</h1><p>Обычные папки и Markdown-документы на вашем устройстве.</p></div>
-  <div class="vault-actions"><button onclick={onClose}>Закрыть</button></div>
+  <div><small>LOCAL WORKSPACE / DOCUMENTS</small><h1>Документы</h1><p>Единое пространство для Markdown, текста, кода, PDF и изображений.</p></div>
+  <div class="vault-actions"><button onclick={onClose}>На холст</button></div>
  </header>
  <div class="vault-workspace">
   <aside class="vault-sidebar">
-   <div class="vault-sidebar-head"><strong>ПАПКИ И ФАЙЛЫ</strong><div>
-    <button title="Новая заметка" disabled={!root} onclick={()=>createEntry("file")}>＋</button>
+   <div class="vault-sidebar-head"><strong>ХРАНИЛИЩЕ</strong><div>
+    <button title="Создать документ" disabled={!root} onclick={()=>createEntry("file")}>＋</button>
     <button title="Новая папка" disabled={!root} onclick={()=>createEntry("folder")}>▣</button>
     <button title="Обновить" disabled={!root||busy} onclick={refresh}>↻</button>
    </div></div>
+   {#if tabs.length}
+    <div class="quick-access"><div class="side-caption">БЫСТРЫЙ ДОСТУП <span>{tabs.length.toString().padStart(2,"0")}</span></div>
+     {#each tabs as tab}
+      <div class="quick-doc"><button class:chosen={selectedPath===tab.path} title={tab.path} onclick={()=>activateTab(tab.path)}><i>{tab.extension.toUpperCase().slice(0,4)}</i><span>{tab.name}</span></button><button class="quick-close" aria-label={"Закрыть "+tab.name} onclick={()=>closeTab(tab.path)}>×</button></div>
+     {/each}
+    </div>
+   {/if}
    {#if !root}
-    <div class="vault-empty"><span>⌁</span><strong>Хранилище не выбрано</strong><p>Выберите корневую папку. Файлы останутся обычными файлами на диске.</p><button onclick={chooseRoot}>Выбрать папку</button></div>
+    <div class="vault-empty"><span>⌁</span><strong>Хранилище не выбрано</strong><p>Выберите корневую папку. Документы останутся обычными файлами на диске.</p><button onclick={chooseRoot}>Выбрать папку</button></div>
    {:else}
     <div class="vault-root"><b>⌂</b><span title={root}>{root.split(/[\\/]/).filter(Boolean).pop()??root}</span><button title="Изменить корневую папку" onclick={chooseRoot}>⚙</button></div>
     <div class="vault-tree">
@@ -180,25 +233,46 @@
       <div class="vault-row" style={"--depth:"+entry.depth}>
        {#if entry.isDir}
         <button class:expanded={expanded.has(entry.path)} class:chosen={selectedFolderPath===entry.path} class="tree-item folder" onclick={()=>{selectedFolderPath=entry.path;void toggleFolder(entry);}}><span>{expanded.has(entry.path)?"▾":"▸"}</span><b>▰</b>{entry.name}</button>
-        {#if selectedFolderPath===entry.path}<div class="tree-actions"><button title="Новая заметка в папке" onclick={()=>createEntry("file")}>＋ MD</button><button title="Переименовать папку" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Удалить папку" onclick={()=>deleteEntry(entry.path,true)}>×</button></div>{/if}
+        {#if selectedFolderPath===entry.path}<div class="tree-actions"><button title="Новый документ в папке" onclick={()=>createEntry("file")}>＋ ДОК</button><button title="Переименовать папку" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Удалить папку" onclick={()=>deleteEntry(entry.path,true)}>×</button></div>{/if}
        {:else}
-        <button class:chosen={selectedPath===entry.path} class="tree-item file" onclick={()=>openFile(entry)}><span>·</span><b>MD</b>{entry.name}</button>
+        <button class:chosen={selectedPath===entry.path} class="tree-item file" onclick={()=>openFile(entry)}><span>·</span><b>{entry.extension.toUpperCase().slice(0,4)}</b>{entry.name}</button>
        {/if}
       </div>
      {/each}
-     {#if rows.length===0}<p class="vault-no-files">Папка пока пуста.</p>{/if}
+     {#if rows.length===0}<p class="vault-no-files">В этой папке пока нет поддерживаемых документов.</p>{/if}
     </div>
    {/if}
   </aside>
   <main class="vault-editor">
-   {#if selectedPath}
-    <div class="document-head"><div><small>MARKDOWN DOCUMENT</small><strong>{selectedPath}</strong><span>{dirty?"Есть несохранённые изменения":savedAt?"Сохранено "+savedAt:"Сохранено"}</span></div>
-     <div class="document-actions"><button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button><button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button><button class="save-md" onclick={saveCurrent} disabled={!dirty}>Сохранить</button></div>
+   {#if tabs.length}
+    <div class="document-tabs" aria-label="Открытые вкладки">
+     {#each tabs as tab}
+      <div class:active={selectedPath===tab.path} class="document-tab">
+       <button class="tab-open" title={tab.path} onclick={()=>activateTab(tab.path)}><i>{tab.extension.toUpperCase().slice(0,4)}</i><span>{tab.name}</span></button>
+       <button class="tab-close" aria-label={"Закрыть "+tab.name} onclick={()=>closeTab(tab.path)}>×</button>
+      </div>
+     {/each}
     </div>
-    {#if mode==="edit"}<textarea class="markdown-source" aria-label="Редактор Markdown" bind:value={content} spellcheck="false"></textarea>
-    {:else}<article class="markdown-preview" onclick={handlePreviewClick}>{@html preview}</article>{/if}
+   {/if}
+   {#if selectedPath}
+    <div class="document-head"><div><small>{selectedKind==="markdown"?"MARKDOWN DOCUMENT":selectedKind==="image"?"IMAGE PREVIEW":selectedKind==="pdf"?"PDF DOCUMENT":"TEXT DOCUMENT"}</small><strong>{selectedPath}</strong><span>{dirty?"Есть несохранённые изменения":savedAt?"Сохранено "+savedAt:"Сохранено"}</span></div>
+     <div class="document-actions">
+      {#if selectedKind==="markdown"}<button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button>{:else if selectedKind==="text"}<span class="format-label">{selectedExtension.toUpperCase()} / TEXT</span>{/if}
+      {#if selectedKind==="markdown"||selectedKind==="text"}<button class="save-md" onclick={saveCurrent} disabled={!dirty}>Сохранить</button>{/if}
+      <button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button>
+     </div>
+    </div>
+    {#if selectedKind==="image"}
+     <div class="asset-preview"><img src={assetUrl} alt={"Предпросмотр "+nameOf(selectedPath)}/></div>
+    {:else if selectedKind==="pdf"}
+     <iframe class="pdf-preview" src={assetUrl} title={"Предпросмотр "+nameOf(selectedPath)}></iframe>
+    {:else if selectedKind==="markdown"&&mode==="preview"}
+     <article class="markdown-preview" onclick={handlePreviewClick}>{@html preview}</article>
+    {:else}
+     <textarea class="markdown-source" aria-label="Редактор документа" bind:value={content} spellcheck={false}></textarea>
+    {/if}
    {:else}
-    <div class="vault-welcome"><div>MD</div><h2>Обычные файлы. Полный контроль.</h2><p>Выберите Markdown-файл в дереве слева или создайте новую заметку.</p>{#if root}<button onclick={()=>createEntry("file")}>＋ Создать заметку</button>{/if}</div>
+    <div class="vault-welcome"><div>DOC</div><h2>Документы в одном пространстве.</h2><p>Откройте заметку, текстовый файл, код, PDF или изображение в новой вкладке. Открытые вкладки останутся в быстром доступе, пока приложение работает.</p>{#if root}<button onclick={()=>createEntry("file")}>＋ Создать документ</button>{/if}</div>
    {/if}
   </main>
  </div>
@@ -214,22 +288,32 @@
  .vault-top p{margin:0;color:#999;font-size:10px}
  .vault-actions button,.document-actions button{border:1px solid #e9e8e4;background:white;padding:8px 10px;font-size:9px}
  .vault-workspace{display:grid;grid-template-columns:260px minmax(0,1fr);flex:1;min-height:0;border:1px solid #e9e8e4;border-top:0;background:white}
- .vault-sidebar{display:flex;flex-direction:column;min-height:0;border-right:1px solid #e9e8e4}
+ .vault-sidebar{display:flex;flex-direction:column;min-height:0;border-right:1px solid #e9e8e4;overflow:hidden}
  .vault-sidebar-head{height:45px;flex:0 0 45px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;border-bottom:1px solid #efeee9}
- .vault-sidebar-head strong{font:8px ui-monospace,monospace;color:#999}
+ .vault-sidebar-head strong,.side-caption{font:8px ui-monospace,monospace;color:#999;letter-spacing:.07em}
  .vault-sidebar-head div{display:flex;gap:3px}
  .vault-sidebar-head button,.vault-root button{width:25px;height:25px;border:0;background:white;color:#888}
  .vault-sidebar-head button:hover,.vault-root button:hover{background:#fff0f1;color:#c52b39}
  .vault-sidebar-head button:disabled{opacity:.3;cursor:not-allowed}
+ .quick-access{padding:9px 7px;border-bottom:1px solid #efeee9;max-height:168px;overflow:auto}
+ .side-caption{display:flex;justify-content:space-between;padding:0 5px 7px}
+ .side-caption span{color:#d0aaa9}
+ .quick-doc{display:flex;align-items:center;gap:2px;height:27px}
+ .quick-doc>button:first-child{display:flex;align-items:center;gap:7px;flex:1;min-width:0;height:26px;padding:0 5px;border:0;background:white;text-align:left;color:#777;font-size:9px}
+ .quick-doc>button:first-child:hover,.quick-doc>button:first-child.chosen{background:#fff1f2;color:#b51f2d}
+ .quick-doc i{font:7px ui-monospace,monospace;color:#c55b64;min-width:24px}
+ .quick-doc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .quick-close,.tab-close{width:22px;height:22px;border:0;background:transparent;color:#aaa;font-size:14px}
+ .quick-close:hover,.tab-close:hover{color:#c52b39;background:#fff1f2}
  .vault-root{display:flex;align-items:center;gap:7px;padding:9px 10px;font-size:9px;color:#666;border-bottom:1px solid #f0efeb}
  .vault-root span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
- .vault-tree{overflow:auto;padding:7px 0}
+ .vault-tree{overflow:auto;padding:7px 0;flex:1;min-height:0}
  .vault-row{padding-left:calc(7px + var(--depth)*15px)}
  .tree-item{width:100%;height:29px;display:flex;align-items:center;gap:7px;padding:0 8px;border:0;background:white;text-align:left;font-size:9px;color:#666;overflow:hidden}
  .tree-item:hover,.tree-item.chosen{background:#fff2f3;color:#b51f2d}
  .tree-item>span{width:10px;color:#aaa}
- .tree-item>b{font:8px ui-monospace,monospace;color:#b4a58e}
- .tree-item.file>b{font-size:7px;color:#c65a62}
+ .tree-item>b{font:7px ui-monospace,monospace;color:#b4a58e;min-width:25px}
+ .tree-item.file>b{color:#c65a62}
  .tree-actions{display:flex;gap:3px;padding:2px 6px 5px 22px}
  .tree-actions button{border:1px solid #eee;background:white;color:#888;padding:4px 5px;font-size:7px}
  .tree-actions button:hover{color:#b51f2d;border-color:#eec5c8}
@@ -239,7 +323,13 @@
  .vault-empty strong{display:block;margin:10px 0 5px;font-size:10px;color:#555}
  .vault-empty p,.vault-welcome p{font-size:9px;line-height:1.7}
  .vault-empty button,.vault-welcome button{margin-top:9px;padding:9px 13px;background:#222;color:white;border:0;font-size:9px}
- .vault-editor{display:flex;flex-direction:column;min-width:0;min-height:0}
+ .vault-editor{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+ .document-tabs{height:37px;min-height:37px;display:flex;align-items:stretch;gap:2px;padding:4px 6px 0;background:#f8f7f4;border-bottom:1px solid #efeee9;overflow-x:auto}
+ .document-tab{display:flex;align-items:center;max-width:190px;min-width:95px;border:1px solid #eae8e3;border-bottom:0;background:#f2f1ed}
+ .document-tab.active{background:#fff;border-top:2px solid #e52d3d}
+ .tab-open{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:31px;padding:0 7px;border:0;background:transparent;text-align:left;font-size:9px;color:#666}
+ .tab-open i{font:7px ui-monospace,monospace;color:#c65a62;flex:0 0 auto}
+ .tab-open span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .document-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;border-bottom:1px solid #efeee9}
  .document-head>div:first-child{display:flex;flex-direction:column;gap:4px;min-width:0}
  .document-head strong{font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -250,6 +340,7 @@
  .document-actions button.save-md{background:#222;color:white;border-color:#222}
  .document-actions button:disabled{opacity:.4;cursor:not-allowed}
  .document-actions button.danger{color:#b51f2d}
+ .format-label{align-self:center;font:7px ui-monospace,monospace;color:#aaa}
  .markdown-source{flex:1;width:100%;min-height:0;resize:none;border:0;outline:0;padding:24px 28px;font:13px/1.8 ui-monospace,monospace;color:#383632;background:#fff}
  .markdown-preview{flex:1;overflow:auto;padding:22px 30px;color:#383632;font-size:13px;line-height:1.8}
  .markdown-preview h1,.markdown-preview h2,.markdown-preview h3{line-height:1.2;letter-spacing:-.5px}
@@ -259,10 +350,13 @@
  .markdown-preview blockquote{margin-left:0;padding-left:13px;border-left:2px solid #e52d3d;color:#777}
  .markdown-preview a{color:#c22b39}
  .markdown-preview hr{border:0;border-top:1px solid #e9e8e4}
- .vault-welcome{margin:auto;text-align:center;max-width:340px;padding:25px}
+ .asset-preview{flex:1;min-height:0;display:grid;place-items:center;overflow:auto;padding:20px;background:#f4f3f0}
+ .asset-preview img{display:block;max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 4px 25px #0001}
+ .pdf-preview{flex:1;width:100%;min-height:0;border:0;background:#efeeeb}
+ .vault-welcome{margin:auto;text-align:center;max-width:380px;padding:25px}
  .vault-welcome>div{margin:auto;width:52px;height:52px;display:grid;place-items:center;background:#fff0f1;color:#d12d3c;font:13px ui-monospace,monospace}
  .vault-welcome h2{font-size:18px;letter-spacing:-.7px}
- .vault-footer{height:28px;display:flex;justify-content:space-between;align-items:center;font:7px ui-monospace,monospace;color:#aaa;gap:12px}
+ .vault-footer{height:28px;flex:0 0 28px;display:flex;justify-content:space-between;align-items:center;font:7px ui-monospace,monospace;color:#aaa;gap:12px}
  .vault-footer i{display:inline-block;width:5px;height:5px;border-radius:50%;background:#83b58e;margin-right:5px}
  .vault-footer span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .vault-error{position:absolute;bottom:40px;left:50%;transform:translateX(-50%);max-width:80%;padding:9px 13px;background:#fff0f1;color:#b51f2d;font-size:9px;box-shadow:0 5px 20px #0001}
