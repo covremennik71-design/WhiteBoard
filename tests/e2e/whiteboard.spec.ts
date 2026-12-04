@@ -138,20 +138,23 @@ test("clears the canvas and restores an image with undo", async ({ page }) => {
 });
 
 
-test("pastes images from clipboard and accepts dragged image files",async({page})=>{
- await page.evaluate(async()=>{
-  const canvas=document.createElement("canvas");canvas.width=4;canvas.height=4;
-  const ctx=canvas.getContext("2d")!;ctx.fillStyle="#e52d3d";ctx.fillRect(0,0,4,4);
+test("pastes images from clipboard even while a text field is focused and accepts dragged files",async({page})=>{
+ await page.getByRole("textbox",{name:"Название доски"}).focus();
+ await page.locator(".title").evaluate(async(element)=>{
+  const canvas=document.createElement("canvas");canvas.width=8;canvas.height=8;
+  const ctx=canvas.getContext("2d")!;ctx.fillStyle="#e52d3d";ctx.fillRect(0,0,8,8);
   const blob=await new Promise<Blob>(resolve=>canvas.toBlob(value=>resolve(value!),"image/png"));
   const clipboard=new DataTransfer();clipboard.items.add(new File([blob],"clipboard.png",{type:"image/png"}));
-  window.dispatchEvent(new ClipboardEvent("paste",{clipboardData:clipboard,bubbles:true,cancelable:true}));
+  element.dispatchEvent(new ClipboardEvent("paste",{clipboardData:clipboard,bubbles:true,cancelable:true}));
  });
- await expect(page.locator(".object.image")).toHaveCount(1);
+ const pasted=page.locator(".object.image");
+ await expect(pasted).toHaveCount(1);
+ await expect.poll(async()=>pasted.locator("img").evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBeGreaterThan(0);
  await page.evaluate(async()=>{
-  const canvas=document.createElement("canvas");canvas.width=4;canvas.height=4;
-  const ctx=canvas.getContext("2d")!;ctx.fillStyle="#202020";ctx.fillRect(0,0,4,4);
+  const canvas=document.createElement("canvas");canvas.width=8;canvas.height=8;
+  const ctx=canvas.getContext("2d")!;ctx.fillStyle="#202020";ctx.fillRect(0,0,8,8);
   const blob=await new Promise<Blob>(resolve=>canvas.toBlob(value=>resolve(value!),"image/png"));
-  const transfer=new DataTransfer();transfer.items.add(new File([blob],"dragged.png",{type:"image/png"}));
+  const transfer=new DataTransfer();transfer.items.add(new File([blob],"dragged.png",{type:""}));
   const board=document.querySelector(".board")!;
   board.dispatchEvent(new DragEvent("dragover",{dataTransfer:transfer,bubbles:true,cancelable:true}));
   board.dispatchEvent(new DragEvent("drop",{dataTransfer:transfer,bubbles:true,cancelable:true,clientX:500,clientY:280}));
