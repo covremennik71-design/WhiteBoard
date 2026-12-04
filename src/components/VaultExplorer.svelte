@@ -65,6 +65,18 @@
   finally{busy=false;}
  }
 
+ async function chooseRoot(){
+  if(!(await saveBeforeSwitch()))return;
+  if(!isTauri){error="Выбор папки доступен в настольной версии fallmuz2.";return;}
+  try{
+   const picked=await open({directory:true,multiple:false,title:"Выберите корневую папку хранилища"});
+   if(typeof picked!=="string")return;
+   root=picked;localStorage.setItem("fallmuz2.vault.root",root);
+   children={};expanded=new Set();selectedPath="";selectedFolderPath="";content="";savedContent="";
+   await refresh();
+  }catch(e){error=String(e);}
+ }
+
  async function toggleFolder(entry:Entry){
   if(expanded.has(entry.path)){const next=new Set(expanded);next.delete(entry.path);expanded=next;return;}
   try{
@@ -72,6 +84,18 @@
    children={...children,[entry.path]:list};
    expanded=new Set([...expanded,entry.path]);
   }catch(e){error=String(e);}
+ }
+ async function revealPath(path:string){
+  const folders=path.split("/").slice(0,-1);
+  let current="";
+  for(const folder of folders){
+   current=current?current+"/"+folder:folder;
+   if(!children[current]){
+    const list=await invoke<Entry[]>("vault_read_dir",{root,relativePath:current});
+    children={...children,[current]:list};
+   }
+   expanded=new Set([...expanded,current]);
+  }
  }
  function saveCurrent():Promise<boolean>{
   const pathToSave=selectedPath;
@@ -111,7 +135,9 @@
   try{
    const text=await invoke<string>("vault_read_file",{root,relativePath:entry.path});
    if(request!==navigationVersion)return;
-   // Protect edits made while the file read was in flight.
+   await revealPath(entry.path);
+   if(request!==navigationVersion)return;
+   // Protect edits made while the file read and tree expansion were in flight.
    if(dirty&&!(await saveBeforeSwitch()))return;
    if(request!==navigationVersion)return;
    selectedPath=entry.path;selectedFolderPath=parentVaultPath(entry.path);
@@ -152,7 +178,9 @@
    try{
     const text=await invoke<string>("vault_read_file",{root,relativePath:candidate});
     if(request!==navigationVersion)return;
-    // A user can continue typing while the target file is being read.
+    await revealPath(candidate);
+    if(request!==navigationVersion)return;
+    // A user can continue typing while the target file or its folders load.
     if(dirty&&!(await saveBeforeSwitch()))return;
     if(request!==navigationVersion||selectedPath!==sourcePath)return;
     selectedPath=candidate;
@@ -165,7 +193,7 @@
  }
 
  async function createEntry(type:"file"|"folder"){
-  if(dirty&&!(await saveCurrent()))return;
+  if(!(await saveBeforeSwitch()))return;
   const name=prompt(type==="file"?"Имя новой заметки (без .md можно)":"Имя новой папки");
   if(!name)return;
   const parent=selectedFolderPath||(selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"");
@@ -187,6 +215,28 @@
    // Renaming a directory also changes every open descendant path.
    selectedPath=remapVaultPath(selectedPath,path,next);
    selectedFolderPath=remapVaultPath(selectedFolderPath,path,next);
+   expanded=new Set([...expanded].map(value=>remapVaultPath(value,path,next)));
+   children={};
+   await refresh();
+  }catch(e){error=String(e);}
+ }
+
+ async function moveEntry(path:string){
+  if(!path)return;
+  const currentParent=parentVaultPath(path);
+  const destinationInput=prompt("Папка назначения относительно корня хранилища (пусто — корень)",currentParent);
+  if(destinationInput===null)return;
+  const destinationRaw=destinationInput.trim().replace(/[\\/]+$/,"");
+  const destination=destinationRaw?normalizeVaultPath("",destinationRaw):"";
+  if(destinationRaw&&!destination){error="Укажите корректный путь папки внутри хранилища.";return;}
+  if(destination===currentParent)return;
+
+  const selectedIsInside=selectedPath===path||selectedPath.startsWith(path+"/");
+  if(selectedIsInside&&!(await saveBeforeSwitch()))return;
+  try{
+   const next=await invoke<string>("vault_move_entry",{root,relativePath:path,destinationPath:destination});
+   selectedPath=remapVaultPath(selectedPath,path,next);
+   selectedFolderPath=selectedPath?parentVaultPath(selectedPath):remapVaultPath(selectedFolderPath,path,next);
    expanded=new Set([...expanded].map(value=>remapVaultPath(value,path,next)));
    children={};
    await refresh();
@@ -241,7 +291,7 @@
       <div class="vault-row" style={"--depth:"+entry.depth}>
        {#if entry.isDir}
         <button class:expanded={expanded.has(entry.path)} class:chosen={selectedFolderPath===entry.path} class="tree-item folder" onclick={()=>{selectedFolderPath=entry.path;void toggleFolder(entry);}}><span>{expanded.has(entry.path)?"▾":"▸"}</span><b>▰</b>{entry.name}</button>
-        {#if selectedFolderPath===entry.path}<div class="tree-actions"><button title="Новая заметка в папке" onclick={()=>createEntry("file")}>＋ MD</button><button title="Переименовать папку" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Удалить папку" onclick={()=>deleteEntry(entry.path,true)}>×</button></div>{/if}
+        {#if selectedFolderPath===entry.path}<div class="tree-actions"><button title="Новая заметка в папке" onclick={()=>createEntry("file")}>＋ MD</button><button title="Переименовать папку" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Переместить папку" onclick={()=>moveEntry(entry.path)}>Переместить</button><button title="Удалить папку" onclick={()=>deleteEntry(entry.path,true)}>×</button></div>{/if}
        {:else}
         <button class:chosen={selectedPath===entry.path} class="tree-item file" onclick={()=>openFile(entry)}><span>·</span><b>MD</b>{entry.name}</button>
        {/if}
@@ -254,7 +304,7 @@
   <main class="vault-editor">
    {#if selectedPath}
     <div class="document-head"><div><small>MARKDOWN DOCUMENT</small><strong>{selectedPath}</strong><span>{dirty?"Есть несохранённые изменения":savedAt?"Сохранено "+savedAt:"Сохранено"}</span></div>
-     <div class="document-actions"><button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button><button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button><button class="save-md" onclick={saveCurrent} disabled={!dirty}>Сохранить</button></div>
+     <div class="document-actions"><button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button onclick={()=>moveEntry(selectedPath)}>Переместить</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button><button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button><button class="save-md" onclick={saveCurrent} disabled={!dirty}>Сохранить</button></div>
     </div>
     {#if mode==="edit"}<textarea class="markdown-source" aria-label="Редактор Markdown" bind:value={content} spellcheck="false"></textarea>
     {:else}<article class="markdown-preview" onclick={handlePreviewClick}>{@html preview}</article>{/if}
