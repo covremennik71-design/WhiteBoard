@@ -126,6 +126,33 @@ describe("Markdown renderer", () => {
     expect(html).toContain("const x = 1 &lt; 2;");
   });
 
+  it("renders tables, nested lists, task lists and Setext headings", () => {
+    const html = renderMarkdown([
+      "Title", "=====", "",
+      "| Name | Value |", "| :--- | ---: |", "| **Alpha** | 10 |", "",
+      "- Parent", "  - Child", "    - Grandchild", "",
+      "- [x] Done", "- [ ] Pending"
+    ].join("\n"));
+    expect(html).toContain("<h1>Title</h1>");
+    expect(html).toContain("<table>");
+    expect(html).toContain("<th");
+    expect(html).toContain("<strong>Alpha</strong>");
+    expect(html).toContain("<ul>");
+    expect(html).toContain("Grandchild");
+    expect(html).toContain('<input type="checkbox" disabled checked>');
+    expect(html).toContain('<input type="checkbox" disabled>');
+  });
+
+  it("supports inline code, underscore emphasis, strikethrough and safe images", () => {
+    const html = renderMarkdown("`const x = 1` __bold__ _italic_ ~~gone~~ ![diagram](https://example.com/image.png)");
+    expect(html).toContain("<code>const x = 1</code>");
+    expect(html).toContain("<strong>bold</strong>");
+    expect(html).toContain("<em>italic</em>");
+    expect(html).toContain("<del>gone</del>");
+    expect(html).toContain('<img src="https://example.com/image.png"');
+    expect(renderMarkdown("![bad](javascript:alert(1))")).not.toContain("<img");
+  });
+
   it("escapes raw HTML and blocks dangerous link protocols", () => {
     const html = renderMarkdown('<script>alert("x")</script> [bad](javascript:alert(1)) [safe](https://example.com)');
     expect(html).not.toContain("<script>");

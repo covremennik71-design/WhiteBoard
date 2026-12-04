@@ -14,6 +14,8 @@
   onClose:()=>void;
   onRecentlyOpened?:(entry:RecentPayload)=>void;
   openRequest?:OpenRequest|null;
+  standalone?:boolean;
+  onStandaloneChange?:(value:boolean)=>void;
  }=$props();
  let root=$state("");
  let children=$state<Record<string,Entry[]>>({});
@@ -69,6 +71,7 @@
   }catch(e){error=String(e);}
   finally{busy=false;}
  }
+ function openStandalone(){if(selectedKind!=="markdown")return;mode="preview";onStandaloneChange?.(true);}
  function closeActiveDocument(){
   selectedPath="";assetUrl="";content="";savedContent="";selectedExtension="";selectedKind="markdown";
  }
@@ -225,7 +228,29 @@
  });
 </script>
 
-<section class="vault-panel">
+<section class="vault-panel" class:standalone>
+
+{#if standalone && selectedPath && selectedKind==="markdown"}
+ <main class="markdown-standalone">
+  <header class="standalone-head">
+   <button class="standalone-back" onclick={()=>onStandaloneChange?.(false)}>← Документы</button>
+   <div class="standalone-title"><small>MARKDOWN / ОТДЕЛЬНЫЙ ДОКУМЕНТ</small><strong>{nameOf(selectedPath)}</strong><span>{selectedPath}</span></div>
+   <div class="standalone-actions">
+    <button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button>
+    <button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button>
+    <span class="autosave-state">{saving?"Сохраняю…":dirty?"Автосохранение…":savedAt?"Сохранено "+savedAt:"Автосохранение включено"}</span>
+   </div>
+  </header>
+  {#if mode==="preview"}
+   <div class="markdown-preview standalone-preview" role="document" aria-label="Отдельный просмотр Markdown" tabindex="0" onclick={handlePreviewClick}>{@html preview}</div>
+  {:else}
+   <textarea class="markdown-source standalone-source" aria-label="Редактор Markdown" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
+  {/if}
+  {#if error}<div class="vault-error" role="alert">{error}</div>{/if}
+  <footer class="vault-footer"><span><i></i> MARKDOWN / ЛОКАЛЬНОЕ ХРАНИЛИЩЕ</span><span>{selectedPath}</span></footer>
+ </main>
+{:else}
+
  <header class="vault-top">
   <div><small>LOCAL WORKSPACE / DOCUMENTS</small><h1>Документы</h1><p>Единое пространство для Markdown, текста, кода, PDF и изображений.</p></div>
   <div class="vault-actions"><button onclick={onClose}>На холст</button></div>
@@ -277,7 +302,7 @@
    {#if selectedPath}
     <div class="document-head"><div><small>{selectedKind==="markdown"?"MARKDOWN DOCUMENT":selectedKind==="image"?"IMAGE PREVIEW":selectedKind==="pdf"?"PDF DOCUMENT":"TEXT DOCUMENT"}</small><strong>{selectedPath}</strong><span>{dirty?"Есть несохранённые изменения":savedAt?"Сохранено "+savedAt:"Сохранено"}</span></div>
      <div class="document-actions">
-      {#if selectedKind==="markdown"}<button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button>{:else if selectedKind==="text"}<span class="format-label">{selectedExtension.toUpperCase()} / TEXT</span>{/if}
+      {#if selectedKind==="markdown"}<button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button><button onclick={openStandalone}>Открыть отдельно ↗</button>{:else if selectedKind==="text"}<span class="format-label">{selectedExtension.toUpperCase()} / TEXT</span>{/if}
       {#if selectedKind==="markdown"||selectedKind==="text"}<span class="autosave-state">{saving?"Сохраняю…":dirty?"Автосохранение…":savedAt?"Сохранено "+savedAt:"Автосохранение включено"}</span>{/if}
       <button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button>
      </div>
@@ -298,7 +323,12 @@
  </div>
  {#if error}<div class="vault-error" role="alert">{error}</div>{/if}
  <footer class="vault-footer"><span><i></i> ЛОКАЛЬНОЕ ХРАНИЛИЩЕ</span><span>{root?root:"ПАПКА НЕ ВЫБРАНА"}</span></footer>
+
+{/if}
+
 </section>
+
+
 
 <style>
  .vault-panel{height:100%;min-height:0;display:flex;flex-direction:column;padding:0 2px}
@@ -383,4 +413,34 @@
  .vault-error{position:absolute;bottom:40px;left:50%;transform:translateX(-50%);max-width:80%;padding:9px 13px;background:#fff0f1;color:#b51f2d;font-size:9px;box-shadow:0 5px 20px #0001}
  @media(max-width:950px){.vault-workspace{grid-template-columns:210px minmax(0,1fr)}.document-head{align-items:flex-start;flex-direction:column}}
  @media(max-width:650px){.vault-workspace{grid-template-columns:145px minmax(0,1fr)}.vault-top{padding-top:20px}.vault-top h1{font-size:19px}.document-actions button{font-size:8px;padding:6px}}
+
+ .vault-panel.standalone{position:fixed;inset:0;z-index:1000;width:100vw;height:100vh;min-height:0;padding:0;background:#f7f7f5;box-sizing:border-box}
+ .markdown-standalone{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;background:#fff}
+ .standalone-head{display:flex;align-items:center;gap:22px;min-height:78px;padding:12px 4vw;border-bottom:1px solid #e9e8e4;background:#fff}
+ .standalone-back{padding:9px 12px;border:1px solid #e9e8e4;background:#fff;color:#555;font-size:10px;white-space:nowrap}
+ .standalone-title{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+ .standalone-title small{font:8px ui-monospace,monospace;letter-spacing:.08em;color:#aaa}
+ .standalone-title strong{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .standalone-title span{font:8px ui-monospace,monospace;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .standalone-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+ .standalone-actions button{padding:8px 11px;border:1px solid #e9e8e4;background:#fff;color:#666;font-size:9px}
+ .standalone-actions button.active{background:#fff0f1;border-color:#efc6c9;color:#b51f2d}
+ .standalone-actions .autosave-state{margin-left:8px;font:7px ui-monospace,monospace;color:#999;white-space:nowrap}
+ .standalone-preview{width:min(100%,1060px);align-self:center;box-sizing:border-box;padding:46px 48px;line-height:1.8}
+ .standalone-source{width:min(100%,1060px);align-self:center;box-sizing:border-box;padding:46px 48px}
+ .vault-panel.standalone .vault-error{z-index:2;bottom:40px}
+ :global(.markdown-preview h1),:global(.markdown-preview h2),:global(.markdown-preview h3),:global(.markdown-preview h4),:global(.markdown-preview h5),:global(.markdown-preview h6){margin:1.4em 0 .55em;font-weight:750;color:#252321}
+ :global(.markdown-preview p){margin:.75em 0}
+ :global(.markdown-preview ul),:global(.markdown-preview ol){padding-left:1.7em;margin:.7em 0}
+ :global(.markdown-preview li){margin:.22em 0}
+ :global(.markdown-preview li input[type=checkbox]){margin-right:.5em}
+ :global(.markdown-preview table){width:100%;border-collapse:collapse;margin:1.2em 0;font-size:.95em}
+ :global(.markdown-preview th),:global(.markdown-preview td){padding:8px 11px;border:1px solid #e8e6e1;text-align:left}
+ :global(.markdown-preview th){background:#f7f6f3;font-weight:700}
+ :global(.markdown-preview img){max-width:100%;height:auto}
+ :global(.markdown-preview pre){border:1px solid #efede8;border-radius:4px}
+ :global(.markdown-preview code){font-family:ui-monospace,monospace;font-size:.9em}
+ :global(.markdown-preview del){color:#888}
+ :global(.markdown-preview blockquote p:first-child){margin-top:0}
+ @media(max-width:700px){.standalone-head{align-items:flex-start;flex-wrap:wrap;gap:10px;padding:13px}.standalone-title{flex-basis:calc(100% - 20px);order:2}.standalone-actions{order:3;width:100%}.standalone-actions .autosave-state{margin-left:auto}.standalone-preview,.standalone-source{padding:24px 18px}}
 </style>

@@ -36,27 +36,29 @@ test("draws with three brushes and nine colors, then autosaves the stroke", asyn
   await page.mouse.down();
   await page.mouse.move(bounds.x + 310, bounds.y + 245, { steps: 6 });
   await expect(page.locator(".drawing-preview path")).toHaveAttribute("d", /L /);
-  await expect(page.locator(".object.stroke")).toHaveCount(0);
+  await expect(page.locator(".stroke-layer")).toHaveCount(0);
   await page.mouse.move(bounds.x + 375, bounds.y + 285, { steps: 8 });
   await page.mouse.up();
 
-  const stroke = page.locator(".object.stroke");
+  const stroke = page.locator(".stroke-layer");
   await expect(stroke).toHaveCount(1);
   await expect(stroke.locator("path")).toHaveAttribute("stroke", "#e52d3d");
   await expect(stroke.locator("path")).toHaveAttribute("stroke-width", "6");
+  await expect(page.locator(".layers .stroke")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Экспорт JSON|Экспорт SVG/ })).toHaveCount(0);
   await expect.poll(async () => page.evaluate(() => {
     const items = JSON.parse(localStorage.getItem("fallmuz2.board.v1") ?? "[]");
     return items.find((item: { type: string }) => item.type === "stroke")?.brush ?? null;
   })).toBe("marker");
 
   await page.reload();
-  await expect(page.locator(".object.stroke")).toHaveCount(1);
+  await expect(page.locator(".stroke-layer")).toHaveCount(1);
   await expect(page.locator(".object.stroke path")).toHaveAttribute("stroke", "#e52d3d");
 
   await page.keyboard.press("Control+z");
-  await expect(page.locator(".object.stroke")).toHaveCount(0);
+  await expect(page.locator(".stroke-layer")).toHaveCount(0);
   await page.keyboard.press("Control+Shift+z");
-  await expect(page.locator(".object.stroke")).toHaveCount(1);
+  await expect(page.locator(".stroke-layer")).toHaveCount(1);
 });
 
 test("adds a rectangle, edits its text and clamps inspector geometry", async ({ page }) => {
