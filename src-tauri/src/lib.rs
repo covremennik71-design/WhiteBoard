@@ -34,7 +34,23 @@ fn existing_inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if rel.as_os_str().is_empty() {
         return Err("The vault root itself cannot be changed".into());
     }
-    let path = fs::canonicalize(root.join(rel)).map_err(|e| format!("Path not found: {e}"))?;
+
+    // Reject symlinks in every path segment, not just at the final target.
+    // This keeps reads, writes, renames and deletes inside the selected vault.
+    let mut candidate = root.to_path_buf();
+    for component in rel.components() {
+        let Component::Normal(segment) = component else {
+            return Err("Invalid vault path".into());
+        };
+        candidate.push(segment);
+        let metadata = fs::symlink_metadata(&candidate)
+            .map_err(|e| format!("Path not found: {e}"))?;
+        if metadata.file_type().is_symlink() {
+            return Err("Symbolic links are not supported inside the vault".into());
+        }
+    }
+
+    let path = fs::canonicalize(candidate).map_err(|e| format!("Path not found: {e}"))?;
     if !path.starts_with(root) {
         return Err("Path is outside the selected vault".into());
     }
@@ -48,13 +64,37 @@ fn parent_inside(root: &Path, relative: &str) -> Result<(PathBuf, String), Strin
     let parent = if parent_rel.as_os_str().is_empty() {
         root.to_path_buf()
     } else {
-        let p = fs::canonicalize(root.join(parent_rel)).map_err(|e| format!("Invalid parent folder: {e}"))?;
-        if !p.starts_with(root) || !p.is_dir() {
-            return Err("Parent folder is outside the vault".into());
+        let p = existing_inside(root, &parent_rel.to_string_lossy())?;
+        if !p.is_dir() {
+            return Err("Parent path is not a folder".into());
         }
         p
     };
     Ok((parent, name))
+}
+
+fn validate_entry_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty()
+        || name != name.trim()
+        || name.chars().count() > 100
+        || name.chars().any(|ch| ch.is_control() || "<>:\"/\\|?*".contains(ch))
+        || name.ends_with('.')
+        || name.ends_with(' ')
+    {
+        return Err("The name contains invalid characters or whitespace".into());
+    }
+
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    );
+    if reserved {
+        return Err("This name is reserved by the operating system".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -91,7 +131,15 @@ fn vault_read_file(root: String, relative_path: String) -> Result<String, String
     if path.extension().and_then(|v| v.to_str()).is_none_or(|v| !v.eq_ignore_ascii_case("md")) || !path.is_file() {
         return Err("Only Markdown files can be opened".into());
     }
-    fs::read_to_string(path).map_err(|e| format!("Cannot read Markdown file: {e}"))
+    let metadata = fs::metadata(&path).map_err(|e| e.to_string())?;
+    if metadata.len() > 5 * 1024 * 1024 {
+        return Err("Markdown file exceeds 5 MB".into());
+    }
+    let content = fs::read_to_string(path).map_err(|e| format!("Cannot read Markdown file: {e}"))?;
+    if content.len() > 5 * 1024 * 1024 {
+        return Err("Markdown file exceeds 5 MB".into());
+    }
+    Ok(content)
 }
 
 #[tauri::command]
@@ -101,9 +149,12 @@ fn vault_write_file(root: String, relative_path: String, content: String) -> Res
     let (parent, name) = parent_inside(&root, &relative_path)?;
     if !name.to_lowercase().ends_with(".md") { return Err("Only .md files can be saved".into()); }
     let target = parent.join(name);
-    if target.exists() {
+    if let Ok(metadata) = fs::symlink_metadata(&target) {
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err("Invalid Markdown target".into());
+        }
         let actual = fs::canonicalize(&target).map_err(|e| e.to_string())?;
-        if !actual.starts_with(&root) || !actual.is_file() { return Err("Invalid Markdown target".into()); }
+        if !actual.starts_with(&root) { return Err("Path is outside the selected vault".into()); }
     }
     fs::write(target, content).map_err(|e| format!("Cannot save Markdown file: {e}"))
 }
@@ -111,9 +162,7 @@ fn vault_write_file(root: String, relative_path: String, content: String) -> Res
 #[tauri::command]
 fn vault_create_entry(root: String, parent_path: String, name: String, entry_type: String) -> Result<String, String> {
     let root = vault_root(&root)?;
-    if name.trim().is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." {
-        return Err("Enter a valid name without path separators".into());
-    }
+    validate_entry_name(&name)?;
     let parent = if parent_path.is_empty() { root.clone() } else {
         let p = existing_inside(&root, &parent_path)?;
         if !p.is_dir() || !p.starts_with(&root) { return Err("Invalid parent folder".into()); }
@@ -121,7 +170,7 @@ fn vault_create_entry(root: String, parent_path: String, name: String, entry_typ
     };
     let safe_name = if entry_type == "file" && !name.to_lowercase().ends_with(".md") { format!("{name}.md") } else { name };
     let target = parent.join(&safe_name);
-    if target.exists() { return Err("An item with this name already exists".into()); }
+    if fs::symlink_metadata(&target).is_ok() { return Err("An item with this name already exists".into()); }
     match entry_type.as_str() {
         "folder" => fs::create_dir(&target).map_err(|e| e.to_string())?,
         "file" => fs::write(&target, "# New note\n\n").map_err(|e| e.to_string())?,
@@ -134,16 +183,14 @@ fn vault_create_entry(root: String, parent_path: String, name: String, entry_typ
 #[tauri::command]
 fn vault_rename_entry(root: String, relative_path: String, new_name: String) -> Result<String, String> {
     let root = vault_root(&root)?;
-    if new_name.trim().is_empty() || new_name.contains('/') || new_name.contains('\\') || new_name == "." || new_name == ".." {
-        return Err("Enter a valid new name".into());
-    }
+    validate_entry_name(&new_name)?;
     let source = existing_inside(&root, &relative_path)?;
     let original_name = source.file_name().and_then(|v| v.to_str()).unwrap_or("");
     let final_name = if source.is_file() && original_name.to_lowercase().ends_with(".md") && !new_name.to_lowercase().ends_with(".md") {
         format!("{new_name}.md")
     } else { new_name };
     let target = source.parent().ok_or("Cannot rename vault root")?.join(final_name);
-    if target.exists() { return Err("An item with this name already exists".into()); }
+    if fs::symlink_metadata(&target).is_ok() { return Err("An item with this name already exists".into()); }
     fs::rename(&source, &target).map_err(|e| e.to_string())?;
     Ok(target.strip_prefix(&root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/"))
 }
