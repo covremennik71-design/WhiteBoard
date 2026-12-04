@@ -8,6 +8,10 @@
 - Слои, поиск, масштабирование и горячие клавиши.
 - Автосохранение в локальном хранилище браузера/WebView.
 - Импорт JSON и экспорт JSON/SVG.
+- Markdown Vault: выбор корневой папки на диске, дерево вложенных каталогов и обычные файлы `.md`.
+- Создание, переименование, перемещение и удаление Markdown-файлов и папок внутри Vault.
+- Редактирование Markdown с просмотром, автосохранением, внутренними ссылками `[[Note]]` и относительными ссылками на другие `.md`.
+- Автоматическое обновление дерева при внешних изменениях; операции файловой системы выполняются через Rust в пределах выбранного Vault.
 - PWA-кэш для повторного открытия без сети после первой загрузки.
 - C++17 geometry core с CLI, release-safe unit tests и CLI smoke test.
 - Vitest unit tests и Playwright browser interaction tests.
@@ -54,8 +58,8 @@ npm run test:e2e
 | Ctrl/Cmd + S | Подтвердить локальное сохранение |
 
 ## Структура
-- src/ — интерфейс Svelte 5 и модель доски.
-- src-tauri/ — минимальная Tauri 2 оболочка.
+- src/ — интерфейс Svelte 5, модель доски, Markdown Vault и редактор.
+- src-tauri/ — Tauri 2 оболочка и ограниченные Rust-команды для локального Vault.
 - native/ — независимое ядро геометрии C++17.
 - tests/ — unit и Playwright browser tests.
 - .github/workflows/ci.yml — frontend, browser, C++ и Tauri desktop-crate проверки.
