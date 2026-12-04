@@ -1,5 +1,23 @@
 import { expect, test } from "@playwright/test";
 
+
+async function createPngBytes(page: Parameters<typeof test>[0] extends never ? never : any): Promise<Buffer> {
+  const bytes = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 4;
+    canvas.height = 4;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas context unavailable");
+    context.fillStyle = "#e52d3d";
+    context.fillRect(0, 0, 4, 4);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(value => value ? resolve(value) : reject(new Error("PNG encoding failed")), "image/png");
+    });
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  return Buffer.from(bytes);
+}
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/");
@@ -63,7 +81,7 @@ test("draws with three brushes and nine colors, then autosaves the stroke", asyn
 
 
 test("adds a file photo, resizes proportionally, and full clear can be undone",async({page})=>{
- const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII=","base64");
+ const png=await createPngBytes(page);
  await page.locator('input[type="file"][accept="image/*"]').setInputFiles({name:"photo.png",mimeType:"image/png",buffer:png});
  const image=page.locator(".object.image");await expect(image).toHaveCount(1);await expect(image.locator("img")).toHaveAttribute("alt","photo.png");
  const bounds=await image.boundingBox(),handle=await image.locator(".resize-handle").boundingBox();if(!bounds||!handle)throw new Error("Image resize handle missing");
@@ -77,15 +95,19 @@ test("adds a file photo, resizes proportionally, and full clear can be undone",a
 });
 
 test("pastes images from clipboard and accepts dragged image files",async({page})=>{
- await page.evaluate(()=>{
-  const bytes=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII="),c=>c.charCodeAt(0));
-  const clipboard=new DataTransfer();clipboard.items.add(new File([bytes],"clipboard.png",{type:"image/png"}));
+ await page.evaluate(async()=>{
+  const canvas=document.createElement("canvas");canvas.width=4;canvas.height=4;
+  const ctx=canvas.getContext("2d")!;ctx.fillStyle="#e52d3d";ctx.fillRect(0,0,4,4);
+  const blob=await new Promise<Blob>(resolve=>canvas.toBlob(value=>resolve(value!),"image/png"));
+  const clipboard=new DataTransfer();clipboard.items.add(new File([blob],"clipboard.png",{type:"image/png"}));
   window.dispatchEvent(new ClipboardEvent("paste",{clipboardData:clipboard,bubbles:true,cancelable:true}));
  });
  await expect(page.locator(".object.image")).toHaveCount(1);
- await page.evaluate(()=>{
-  const bytes=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII="),c=>c.charCodeAt(0));
-  const transfer=new DataTransfer();transfer.items.add(new File([bytes],"dragged.png",{type:"image/png"}));
+ await page.evaluate(async()=>{
+  const canvas=document.createElement("canvas");canvas.width=4;canvas.height=4;
+  const ctx=canvas.getContext("2d")!;ctx.fillStyle="#202020";ctx.fillRect(0,0,4,4);
+  const blob=await new Promise<Blob>(resolve=>canvas.toBlob(value=>resolve(value!),"image/png"));
+  const transfer=new DataTransfer();transfer.items.add(new File([blob],"dragged.png",{type:"image/png"}));
   const board=document.querySelector(".board")!;
   board.dispatchEvent(new DragEvent("dragover",{dataTransfer:transfer,bubbles:true,cancelable:true}));
   board.dispatchEvent(new DragEvent("drop",{dataTransfer:transfer,bubbles:true,cancelable:true,clientX:500,clientY:280}));
@@ -164,7 +186,7 @@ test("imports valid JSON into the board", async ({ page }) => {
       color: "#e52d3d"
     }]
   };
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles({
     name: "board.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(imported))
