@@ -2,6 +2,7 @@
  import {onMount,untrack} from "svelte";
  import VaultExplorer from "./components/VaultExplorer.svelte";
  import {WIDTH,HEIGHT,COLORS,MAX_ITEMS,BRUSH_STYLES,createItem,createStroke,createId,starter,validate,type BrushKind,type StrokePoint,type Item,type Kind} from "./lib/board";
+ import {keyboardAction,mouseButtonAction} from "./lib/shortcuts";
  type Tool="select"|"draw"|Exclude<Kind,"stroke">;
  type Project={id:string;title:string;items:Item[];updatedAt:number};
  type RecentEntry={kind:"project"|"document";id:string;title:string;path?:string;subtitle?:string};
@@ -61,20 +62,38 @@
   });
  });
  onMount(()=>{
+  const isEditingTarget=(target:EventTarget|null)=>target instanceof HTMLElement&&(["INPUT","TEXTAREA"].includes(target.tagName)||target.isContentEditable);
   const keys=(e:KeyboardEvent)=>{
-   if((e.ctrlKey||e.metaKey)&&["s","S"].includes(e.key)){e.preventDefault();if(view!=="vault")saveLocal();return;}
-   if((e.ctrlKey||e.metaKey)&&(e.key==="+"||e.key==="="||e.key==="-")){e.preventDefault();zoomBy(e.key==="-"?-.08:.08);return;}
-   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();searchInput?.focus();searchInput?.select();return;}
-   const editing=e.target instanceof HTMLElement&&(["INPUT","TEXTAREA"].includes(e.target.tagName)||e.target.isContentEditable);
-   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"&&!editing&&view==="board"){e.preventDefault();if(e.shiftKey)redo();else undo();return;}
-   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="y"&&!editing&&view==="board"){e.preventDefault();redo();return;}
+   const action=keyboardAction(e);
+   const editing=isEditingTarget(e.target);
+   if(action==="save"){e.preventDefault();if(view!=="vault"&&!standaloneDoc)saveLocal();return;}
+   if(action==="search"){e.preventDefault();searchInput?.focus();searchInput?.select();return;}
+   if(action==="zoom-in"||action==="zoom-out"){e.preventDefault();zoomBy(action==="zoom-in" ? .08 : -.08);return;}
+   if(action==="undo"||action==="redo"){
+    if(!editing&&view==="board"&&!standaloneDoc){e.preventDefault();if(action==="undo")undo();else redo();}
+    return;
+   }
    if(editing)return;
-   if(e.key==="Delete"||e.key==="Backspace")remove();else if(["v","n","r","p","t","b"].includes(e.key.toLowerCase()))tool=({v:"select",n:"note",r:"rect",p:"para",t:"text",b:"draw"} as Record<string,Tool>)[e.key.toLowerCase()];else if(e.key==="Escape"){tool="select";selectedId=null;noteMenuId=null;}
+   if(action==="delete")remove();
+   else if(action?.startsWith("tool:"))tool=action.slice(5) as Tool;
+   else if(action==="deselect"){tool="select";selectedId=null;noteMenuId=null;}
+  };
+  const mouseButtons=(e:PointerEvent)=>{
+   if(e.pointerType!=="mouse")return;
+   const action=mouseButtonAction(e.button);
+   if(!action||view!=="board"||standaloneDoc||isEditingTarget(e.target))return;
+   e.preventDefault();
+   if(action==="undo")undo();else redo();
+  };
+  const blockAuxNavigation=(e:MouseEvent)=>{
+   if(mouseButtonAction(e.button)&&view==="board"&&!standaloneDoc&&!isEditingTarget(e.target))e.preventDefault();
   };
   window.addEventListener("keydown",keys);
+  window.addEventListener("pointerdown",mouseButtons,true);
+  window.addEventListener("auxclick",blockAuxNavigation,true);
   rememberRecent({kind:"project",id:activeProjectId,title});
   if(!window.__TAURI_INTERNALS__&&"serviceWorker" in navigator&&import.meta.env.PROD)navigator.serviceWorker.register("/sw.js").catch(()=>{});
-  return()=>{window.removeEventListener("keydown",keys);if(timer)clearTimeout(timer);};
+  return()=>{window.removeEventListener("keydown",keys);window.removeEventListener("pointerdown",mouseButtons,true);window.removeEventListener("auxclick",blockAuxNavigation,true);if(timer)clearTimeout(timer);};
  });
  function notify(s:string){toast=s;if(timer)clearTimeout(timer);timer=setTimeout(()=>toast="",2100);}
  function saveLocal(){try{const serializedItems=JSON.stringify(items);const currentItems=JSON.parse(serializedItems) as Item[];const nextProjects=projects.map(p=>p.id===activeProjectId?{...p,title,items:currentItems,updatedAt:Date.now()}:p);projects=nextProjects;localStorage.setItem(projectsKey,JSON.stringify(nextProjects));localStorage.setItem(activeKey,activeProjectId);localStorage.setItem(key,serializedItems);localStorage.setItem("fallmuz2.title",title);notify("Проект сохранён на этом устройстве");}catch{notify("Не удалось сохранить проект");}}
@@ -135,5 +154,5 @@
   </main>
   {#if view==="board"}<aside class="right"><div class="inspector-head"><div><small>PROPERTIES / 02</small><h2>Инспектор</h2></div><b>＋</b></div>{#if selected}<div class="tag"><i></i>{kind(selected.type).toUpperCase()}<span>/{selected.id.slice(0,6).toUpperCase()}</span></div>{#if selected.type==="stroke"}<section><div class="section-title">ПАРАМЕТРЫ РИСУНКА <span>01</span></div><p class="stroke-info">{BRUSH_STYLES[selected.brush??"pencil"].label} · {(selected.points??[]).length} точек</p></section>{:else}<section><div class="section-title">СОДЕРЖИМОЕ <span>01</span></div><label>Текст объекта<textarea rows="4" value={selected.content} oninput={e=>update("content",e.currentTarget.value)}></textarea></label></section><section><div class="section-title">РАЗМЕР И ПОЗИЦИЯ <span>02</span></div><div class="fields"><label>X<input type="number" value={Math.round(selected.x)} oninput={e=>updateGeometry("x",Number(e.currentTarget.value))}></label><label>Y<input type="number" value={Math.round(selected.y)} oninput={e=>updateGeometry("y",Number(e.currentTarget.value))}></label><label>ШИРИНА<input type="number" min="120" value={Math.round(selected.width)} oninput={e=>updateGeometry("width",Number(e.currentTarget.value))}></label><label>ВЫСОТА<input type="number" min="90" value={Math.round(selected.height)} oninput={e=>updateGeometry("height",Number(e.currentTarget.value))}></label></div></section>{/if}<section><div class="section-title">ЦВЕТ <span>03</span></div><div class="swatches">{#each (selected.type==="stroke"?DRAW_COLORS:COLORS) as color}<button class:swatch-on={selected.color===color} style={"--swatch:"+color} title={color} aria-label={"Цвет "+color} onclick={()=>update("color",color)}></button>{/each}</div></section><div class="actions"><button onclick={duplicate}>Дублировать ＋</button><button class="delete" onclick={remove}>Удалить ×</button></div>{:else}<div class="empty"><div class="sample"><i></i><b></b><em></em></div><strong>Ничего не выбрано</strong><p>Выберите объект на холсте, чтобы изменить текст, размеры, положение и цвет.</p></div>{/if}<div class="layers"><div class="section-title">СЛОИ <span>{items.filter(item=>item.type!=="stroke").length.toString().padStart(2,"0")}</span></div>{#each items.filter(item=>item.type!=="stroke").reverse() as item}<button class:layer-on={selectedId===item.id} onclick={()=>selectedId=item.id}><i class={"layer-icon "+item.type}></i><span>{item.content.trim().split("\n")[0]||kind(item.type)}</span><small>{item.type.toUpperCase()}</small></button>{/each}</div></aside>{/if}
  </div>
- {#if help}<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="Горячие клавиши" tabindex="-1"><div class="dialog-top">WORKFLOW / SHORTCUTS <button onclick={()=>help=false}>×</button></div><h2>Работайте быстрее.</h2>{#each [["V","Выбор"],["B","Рисование"],["N","Заметка"],["R","Прямоугольник"],["P","Параллелограмм"],["T","Текст"],["CTRL / CMD + Z","Отменить действие"],["CTRL / CMD + SHIFT + Z","Повторить действие"],["DEL","Удалить выбранное"],["ESC","Снять выделение"],["CTRL / CMD + S","Сохранить"],["CTRL / CMD + КОЛЁСИКО","Масштаб холста"],["CTRL / CMD + / −","Масштаб холста"]] as row}<div class="shortcut"><span>{row[1]}</span><kbd>{row[0]}</kbd></div>{/each}</div></div>{/if}{#if toast}<div class="toast">{toast}</div>{/if}
+ {#if help}<div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="Горячие клавиши" tabindex="-1"><div class="dialog-top">WORKFLOW / SHORTCUTS <button onclick={()=>help=false}>×</button></div><h2>Работайте быстрее.</h2><p class="shortcut-hint">Буквенные клавиши определяются по физической позиции — раскладка не важна.</p>{#each [["V","Выбор"],["B","Рисование"],["N","Заметка"],["R","Прямоугольник"],["P","Параллелограмм"],["T","Текст"],["L","Линия"],["CTRL / CMD + Z","Отменить действие"],["CTRL / CMD + SHIFT + Z","Повторить действие"],["MOUSE 5 / X1","Отменить действие"],["MOUSE 6 / X2","Повторить действие"],["DEL","Удалить выбранное"],["ESC","Снять выделение"],["CTRL / CMD + S","Сохранить"],["CTRL / CMD + K","Поиск по доске"],["CTRL / CMD + = / −","Масштаб холста"]] as row}<div class="shortcut"><span>{row[1]}</span><kbd>{row[0]}</kbd></div>{/each}</div></div>{/if}{#if toast}<div class="toast">{toast}</div>{/if}
 </div>

@@ -314,7 +314,7 @@
   root=localStorage.getItem("fallmuz2.vault.root")??"";
   if(root)void refresh();
   poll=setInterval(()=>{if(root&&!busy)void refresh();},7000);
-  const keys=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();void saveCurrent();}};
+  const keys=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.code==="KeyS"){e.preventDefault();void saveCurrent();}};
   const saveOnBlur=()=>{if(dirty)void saveCurrent();};
   const saveOnHide=()=>{if(document.visibilityState==="hidden"&&dirty)void saveCurrent();};
   window.addEventListener("keydown",keys);
