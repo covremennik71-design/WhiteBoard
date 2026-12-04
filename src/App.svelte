@@ -224,7 +224,7 @@
   }
   // Some clipboard providers expose a copied image as HTML with an embedded data URL.
   const html=event.clipboardData.getData("text/html");
-  const embedded=html.match(/<img\\b[^>]*?src=["'](data:image\\/(?:png|jpeg|webp|gif|bmp);base64,[a-z0-9+/=]+)["']/i)?.[1];
+  const embedded=html.match(/<img\b[^>]*?src=["'](data:image\/(?:png|jpeg|webp|gif|bmp);base64,[a-z0-9+/=]+)["']/i)?.[1];
   if(embedded){
    event.preventDefault();
    void fetch(embedded).then(response=>response.blob()).then(blob=>insertImageFile(new File([blob],"clipboard-image",{type:blob.type}))).catch(()=>notify("Не удалось прочитать изображение из буфера"));
