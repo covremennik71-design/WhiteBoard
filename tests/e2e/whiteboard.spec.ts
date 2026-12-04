@@ -89,9 +89,11 @@ test("adds a file photo, resizes proportionally, and full clear can be undone",a
  await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();await page.mouse.move(handle.x+85,handle.y+55,{steps:5});await page.mouse.up();
  const resized=await image.boundingBox();if(!resized)throw new Error("Resized image missing");
  expect(Math.abs(resized.width/resized.height-ratio)).toBeLessThan(.03);
- page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Полностью очистить холст"}).click();
- await expect(page.locator(".object.image")).toHaveCount(0);
- await page.getByRole("button",{name:"Отменить действие"}).click();await expect(page.locator(".object.image")).toHaveCount(1);
+ page.once("dialog",dialog=>{void dialog.accept();});
+ await page.locator(".clear-button").click({timeout:5000});
+ await expect(page.locator(".object.image")).toHaveCount(0,{timeout:5000});
+ await page.keyboard.press("Control+z");
+ await expect(page.locator(".object.image")).toHaveCount(1,{timeout:5000});
 });
 
 test("pastes images from clipboard and accepts dragged image files",async({page})=>{
