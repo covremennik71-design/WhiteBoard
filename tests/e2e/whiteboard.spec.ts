@@ -35,6 +35,8 @@ test("draws with three brushes and nine colors, then autosaves the stroke", asyn
   await page.mouse.move(bounds.x + 260, bounds.y + 220);
   await page.mouse.down();
   await page.mouse.move(bounds.x + 310, bounds.y + 245, { steps: 6 });
+  await expect(page.locator(".drawing-preview path")).toHaveAttribute("d", /L /);
+  await expect(page.locator(".object.stroke")).toHaveCount(0);
   await page.mouse.move(bounds.x + 375, bounds.y + 285, { steps: 8 });
   await page.mouse.up();
 
@@ -50,6 +52,11 @@ test("draws with three brushes and nine colors, then autosaves the stroke", asyn
   await page.reload();
   await expect(page.locator(".object.stroke")).toHaveCount(1);
   await expect(page.locator(".object.stroke path")).toHaveAttribute("stroke", "#e52d3d");
+
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".object.stroke")).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+z");
+  await expect(page.locator(".object.stroke")).toHaveCount(1);
 });
 
 test("adds a rectangle, edits its text and clamps inspector geometry", async ({ page }) => {

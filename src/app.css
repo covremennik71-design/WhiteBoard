@@ -80,3 +80,10 @@
 .object.stroke .stroke-svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
 .stroke-info{margin:0;color:#77746d;font-size:9px;line-height:1.6}
 .swatches{flex-wrap:wrap}
+
+
+/* Live freehand preview and canvas history controls */
+.drawing-preview{position:absolute;inset:0;z-index:8;width:100%;height:100%;overflow:visible;pointer-events:none}
+.tools .history-button{width:27px;height:29px;flex:0 0 27px;border:1px solid #ebe9e4;background:#fff;color:#777;font-size:18px;line-height:1}
+.tools .history-button:hover:not(:disabled){border-color:#e52d3d;color:#bd1e2d;background:#fff6f6}
+.tools .history-button:disabled{opacity:.32;cursor:not-allowed}
