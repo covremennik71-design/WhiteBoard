@@ -53,7 +53,7 @@ test("draws with three brushes and nine colors, then autosaves the stroke", asyn
 
   await page.reload();
   await expect(page.locator(".stroke-layer")).toHaveCount(1);
-  await expect(page.locator(".object.stroke path")).toHaveAttribute("stroke", "#e52d3d");
+  await expect(page.locator(".stroke-layer path")).toHaveAttribute("stroke", "#e52d3d");
 
   await page.keyboard.press("Control+z");
   await expect(page.locator(".stroke-layer")).toHaveCount(0);
