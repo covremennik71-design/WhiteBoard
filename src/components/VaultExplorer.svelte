@@ -10,11 +10,11 @@
  type OpenTab={path:string;name:string;extension:string;kind:DocKind};
  type RecentPayload={path:string;title:string;kind:string};
  type OpenRequest={path:string;token:number};
- let {onClose,onRecentlyOpened,openRequest}=$props<{
+ let {onClose,onRecentlyOpened,openRequest}:{
   onClose:()=>void;
   onRecentlyOpened?:(entry:RecentPayload)=>void;
   openRequest?:OpenRequest|null;
- }>();
+ }=$props();
  let root=$state("");
  let children=$state<Record<string,Entry[]>>({});
  let expanded=$state<Set<string>>(new Set());
@@ -270,7 +270,7 @@
     {:else if selectedKind==="pdf"}
      <iframe class="pdf-preview" src={assetUrl} title={"Предпросмотр "+nameOf(selectedPath)}></iframe>
     {:else if selectedKind==="markdown"&&mode==="preview"}
-     <article class="markdown-preview" onclick={handlePreviewClick}>{@html preview}</article>
+     <div class="markdown-preview" role="application" aria-label="Предпросмотр Markdown" tabindex="0" onclick={handlePreviewClick} onkeydown={()=>{}}>{@html preview}</div>
     {:else}
      <textarea class="markdown-source" aria-label="Редактор документа" bind:value={content} spellcheck={false}></textarea>
     {/if}
@@ -346,13 +346,13 @@
  .format-label{align-self:center;font:7px ui-monospace,monospace;color:#aaa}
  .markdown-source{flex:1;width:100%;min-height:0;resize:none;border:0;outline:0;padding:24px 28px;font:13px/1.8 ui-monospace,monospace;color:#383632;background:#fff}
  .markdown-preview{flex:1;overflow:auto;padding:22px 30px;color:#383632;font-size:13px;line-height:1.8}
- .markdown-preview h1,.markdown-preview h2,.markdown-preview h3{line-height:1.2;letter-spacing:-.5px}
- .markdown-preview pre{padding:13px;background:#f7f6f3;overflow:auto}
- .markdown-preview code{padding:2px 4px;background:#f4f1ec}
- .markdown-preview pre code{padding:0;background:none}
- .markdown-preview blockquote{margin-left:0;padding-left:13px;border-left:2px solid #e52d3d;color:#777}
- .markdown-preview a{color:#c22b39}
- .markdown-preview hr{border:0;border-top:1px solid #e9e8e4}
+ :global(.markdown-preview h1),:global(.markdown-preview h2),:global(.markdown-preview h3){line-height:1.2;letter-spacing:-.5px}
+ :global(.markdown-preview pre){padding:13px;background:#f7f6f3;overflow:auto}
+ :global(.markdown-preview code){padding:2px 4px;background:#f4f1ec}
+ :global(.markdown-preview pre code){padding:0;background:none}
+ :global(.markdown-preview blockquote){margin-left:0;padding-left:13px;border-left:2px solid #e52d3d;color:#777}
+ :global(.markdown-preview a){color:#c22b39}
+ :global(.markdown-preview hr){border:0;border-top:1px solid #e9e8e4}
  .asset-preview{flex:1;min-height:0;display:grid;place-items:center;overflow:auto;padding:20px;background:#f4f3f0}
  .asset-preview img{display:block;max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 4px 25px #0001}
  .pdf-preview{flex:1;width:100%;min-height:0;border:0;background:#efeeeb}
