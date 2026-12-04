@@ -196,6 +196,39 @@ fn vault_rename_entry(root: String, relative_path: String, new_name: String) -> 
 }
 
 #[tauri::command]
+fn vault_move_entry(root: String, relative_path: String, destination_path: String) -> Result<String, String> {
+    let root = vault_root(&root)?;
+    let source = existing_inside(&root, &relative_path)?;
+    let destination = if destination_path.is_empty() {
+        root.clone()
+    } else {
+        let path = existing_inside(&root, &destination_path)?;
+        if !path.is_dir() {
+            return Err("Destination must be an existing folder inside the vault".into());
+        }
+        path
+    };
+
+    if source.is_dir() && destination.starts_with(&source) {
+        return Err("A folder cannot be moved into itself or one of its descendants".into());
+    }
+
+    let name = source.file_name().ok_or("Cannot move the vault root")?;
+    let target = destination.join(name);
+    if target == source {
+        return Ok(source.strip_prefix(&root).map_err(|e| e.to_string())?
+            .to_string_lossy().replace('\\', "/"));
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("An item with this name already exists in the destination folder".into());
+    }
+
+    fs::rename(&source, &target).map_err(|e| format!("Cannot move vault item: {e}"))?;
+    Ok(target.strip_prefix(&root).map_err(|e| e.to_string())?
+        .to_string_lossy().replace('\\', "/"))
+}
+
+#[tauri::command]
 fn vault_delete_entry(root: String, relative_path: String) -> Result<(), String> {
     let root = vault_root(&root)?;
     let target = existing_inside(&root, &relative_path)?;
@@ -209,7 +242,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             vault_read_dir, vault_read_file, vault_write_file,
-            vault_create_entry, vault_rename_entry, vault_delete_entry
+            vault_create_entry, vault_rename_entry, vault_move_entry, vault_delete_entry
         ])
         .run(tauri::generate_context!())
         .expect("fallmuz2 failed to start");
