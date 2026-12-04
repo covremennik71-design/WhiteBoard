@@ -140,12 +140,14 @@ fn vault_read_file(root: String, relative_path: String) -> Result<String, String
     if !is_editable_extension(&extension_of(&path)) || !path.is_file() {
         return Err("This document format cannot be opened as text".into());
     }
-    fs::read_to_string(path).map_err(|e| format!("Cannot read Markdown file: {e}"))
+    let metadata = fs::metadata(&path).map_err(|e| e.to_string())?;
+    if metadata.len() > 5 * 1024 * 1024 { return Err("Text document exceeds 5 MB".into()); }
+    fs::read_to_string(path).map_err(|e| format!("Cannot read text document: {e}"))
 }
 
 #[tauri::command]
 fn vault_write_file(root: String, relative_path: String, content: String) -> Result<(), String> {
-    if content.len() > 5 * 1024 * 1024 { return Err("Markdown file exceeds 5 MB".into()); }
+    if content.len() > 5 * 1024 * 1024 { return Err("Text document exceeds 5 MB".into()); }
     let root = vault_root(&root)?;
     let (parent, name) = parent_inside(&root, &relative_path)?;
     if !is_editable_extension(&extension_of(Path::new(&name))) { return Err("This document format cannot be edited as text".into()); }
@@ -201,12 +203,13 @@ fn vault_rename_entry(root: String, relative_path: String, new_name: String) -> 
         return Err("Enter a valid new name".into());
     }
     let source = existing_inside(&root, &relative_path)?;
-    let original_name = source.file_name().and_then(|v| v.to_str()).unwrap_or("");
     let original_extension = extension_of(&source);
     let final_name = if source.is_file() && !new_name.contains('.') && !original_extension.is_empty() {
         format!("{new_name}.{original_extension}")
     } else { new_name };
-    if source.is_file() && kind_for_extension(&extension_of(Path::new(&final_name))).is_none() { return Err("Unsupported document format".into()); }
+    let final_extension = extension_of(Path::new(&final_name));
+    if source.is_file() && kind_for_extension(&final_extension).is_none() { return Err("Unsupported document format".into()); }
+    if source.is_file() && kind_for_extension(&final_extension) != kind_for_extension(&original_extension) { return Err("A rename must keep the same document format category".into()); }
     let target = source.parent().ok_or("Cannot rename vault root")?.join(final_name);
     if target.exists() { return Err("An item with this name already exists".into()); }
     fs::rename(&source, &target).map_err(|e| e.to_string())?;
