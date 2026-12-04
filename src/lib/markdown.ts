@@ -117,7 +117,7 @@ function parseBlocks(lines: string[]): string {
         let task="";
         if(/^\[( |x|X)\]\s+/.test(itemLines[0])){const checked=/^\[([xX])\]/.test(itemLines[0]);itemLines[0]=itemLines[0].replace(/^\[( |x|X)\]\s+/,"");task='<input type="checkbox" disabled'+(checked?" checked":"")+"> ";}
         let itemHtml=parseBlocks(itemLines);
-        if(!itemLines.some(entry=>!entry.trim()))itemHtml=itemHtml.replace(/^<p>([\\s\\S]*?)<\\/p>/,"$1");
+        if(!itemLines.some(entry=>!entry.trim()))itemHtml=itemHtml.replace(/^<p>([\s\S]*?)<\/p>/,"$1");
         items.push("<li>"+task+itemHtml+"</li>");
       }
       const startAttr=first.ordered&&!/^1[.)]$/.test(first.marker)?' start="'+Number.parseInt(first.marker,10)+'"':"";
