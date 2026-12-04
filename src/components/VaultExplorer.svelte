@@ -3,6 +3,7 @@
  import {invoke} from "@tauri-apps/api/core";
  import {open} from "@tauri-apps/plugin-dialog";
  import {renderMarkdown} from "../lib/markdown";
+ import {normalizeVaultPath,parentVaultPath,remapVaultPath} from "../lib/vault-path";
 
  type Entry={name:string;path:string;isDir:boolean;isMarkdown:boolean};
  type Row=Entry & {depth:number};
@@ -20,6 +21,8 @@
  let error=$state("");
  let savedAt=$state("");
  let timer:ReturnType<typeof setTimeout>|undefined;
+ let saveQueue:Promise<boolean>=Promise.resolve(true);
+ let navigationVersion=0;
  const isTauri=typeof window!=="undefined" && "__TAURI_INTERNALS__" in window;
  let dirty=$derived(content!==savedContent);
  let preview=$derived(renderMarkdown(content));
@@ -35,35 +38,33 @@
   return result;
  });
  async function refresh(){
-  if(!root)return;
+  if(!root||busy)return;
   busy=true;error="";
+  const selectedAtStart=selectedPath;
+  const expandedAtStart=[...expanded];
   try{
    const next:Record<string,Entry[]>={"":await invoke<Entry[]>("vault_read_dir",{root,relativePath:""})};
    const validExpanded=new Set<string>();
-   for(const path of expanded){
+   for(const path of expandedAtStart){
     try{next[path]=await invoke<Entry[]>("vault_read_dir",{root,relativePath:path});validExpanded.add(path);}
     catch{/* The folder may have been renamed or removed outside the app. */}
    }
    children=next;expanded=validExpanded;
-   if(selectedPath&&!dirty){
-    try{const latest=await invoke<string>("vault_read_file",{root,relativePath:selectedPath});content=latest;savedContent=latest;}
-    catch{selectedPath="";content="";savedContent="";}
+   // Re-check after every asynchronous read. The user may have typed while the
+   // directory tree or the selected file was loading.
+   if(selectedAtStart&&selectedPath===selectedAtStart&&!dirty){
+    try{
+     const latest=await invoke<string>("vault_read_file",{root,relativePath:selectedAtStart});
+     if(selectedPath===selectedAtStart&&!dirty){content=latest;savedContent=latest;}
+    }catch{
+     if(selectedPath===selectedAtStart&&!dirty){selectedPath="";content="";savedContent="";}
+    }
    }
   }
   catch(e){error=String(e);}
   finally{busy=false;}
  }
- async function chooseRoot(){
-  if(dirty&&!(await saveCurrent()))return;
-  if(!isTauri){error="Выбор папки доступен в настольной версии fallmuz2.";return;}
-  try{
-   const picked=await open({directory:true,multiple:false,title:"Выберите корневую папку хранилища"});
-   if(typeof picked!=="string")return;
-   root=picked;localStorage.setItem("fallmuz2.vault.root",root);
-   children={};expanded=new Set();selectedPath="";selectedFolderPath="";content="";savedContent="";
-   await refresh();
-  }catch(e){error=String(e);}
- }
+
  async function toggleFolder(entry:Entry){
   if(expanded.has(entry.path)){const next=new Set(expanded);next.delete(entry.path);expanded=next;return;}
   try{
@@ -72,43 +73,97 @@
    expanded=new Set([...expanded,entry.path]);
   }catch(e){error=String(e);}
  }
- async function saveCurrent():Promise<boolean>{
-  if(!selectedPath||!dirty)return true;
-  try{
-   await invoke("vault_write_file",{root,relativePath:selectedPath,content});
-   savedContent=content;savedAt=new Date().toLocaleTimeString("ru-RU");error="";return true;
-  }catch(e){error=String(e);return false;}
+ function saveCurrent():Promise<boolean>{
+  const pathToSave=selectedPath;
+  const submittedContent=content;
+  if(!pathToSave||submittedContent===savedContent)return Promise.resolve(true);
+  const writeSnapshot=async():Promise<boolean>=>{
+   try{
+    await invoke("vault_write_file",{root,relativePath:pathToSave,content:submittedContent});
+    // Only mark the exact snapshot sent to Rust as saved. If the user typed
+    // during the write, content remains different and the next autosave runs.
+    if(selectedPath===pathToSave){
+     savedContent=submittedContent;
+     savedAt=new Date().toLocaleTimeString("ru-RU");
+    }
+    error="";return true;
+   }catch(e){error=String(e);return false;}
+  };
+  const pending=saveQueue.then(writeSnapshot,writeSnapshot);
+  saveQueue=pending;
+  return pending;
  }
+ async function saveBeforeSwitch():Promise<boolean>{
+  let attempts=0;
+  while(dirty&&attempts<10){
+   const pathBefore=selectedPath;
+   if(!(await saveCurrent()))return false;
+   if(selectedPath!==pathBefore)return false;
+   attempts++;
+  }
+  if(dirty){error="Не удалось завершить сохранение: документ продолжает изменяться.";return false;}
+  return true;
+ }
+
  async function openFile(entry:Entry){
-  if(dirty&&!(await saveCurrent()))return;
+  const request=++navigationVersion;
+  if(!(await saveBeforeSwitch())||request!==navigationVersion)return;
   try{
    const text=await invoke<string>("vault_read_file",{root,relativePath:entry.path});
-   selectedPath=entry.path;selectedFolderPath=entry.path.includes("/")?entry.path.slice(0,entry.path.lastIndexOf("/")):"";content=text;savedContent=text;mode="edit";error="";
-  }catch(e){error=String(e);}
+   if(request!==navigationVersion)return;
+   // Protect edits made while the file read was in flight.
+   if(dirty&&!(await saveBeforeSwitch()))return;
+   if(request!==navigationVersion)return;
+   selectedPath=entry.path;selectedFolderPath=parentVaultPath(entry.path);
+   content=text;savedContent=text;mode="edit";error="";
+  }catch(e){if(request===navigationVersion)error=String(e);}
  }
+
  async function handlePreviewClick(event:MouseEvent){
   const target=event.target as HTMLElement;
   const anchor=target.closest("a");
   const href=anchor?.getAttribute("href");
   if(!href)return;
-  let path="";
-  if(href.startsWith("vault:"))path=href.slice(6);
-  else if(!/^(https?:|mailto:|#)/i.test(href)&&href.toLowerCase().endsWith(".md")){
-   const currentFolder=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
-   path=href.startsWith("/")?href.slice(1):(currentFolder?currentFolder+"/":"")+href;
-  }else return;
+
+  const isWiki=href.startsWith("vault:");
+  if(!isWiki&&!href.toLowerCase().split(/[?#]/,1)[0].endsWith(".md"))return;
+  let rawTarget=isWiki?href.slice(6):href;
+  rawTarget=rawTarget.split(/[?#]/,1)[0];
+  const resolved=normalizeVaultPath(selectedPath,rawTarget);
+  if(!resolved){event.preventDefault();error="Ссылка ведёт за пределы хранилища или содержит недопустимый путь.";return;}
+
   event.preventDefault();
-  const candidates=[path,path.toLowerCase().endsWith(".md")?path:path+".md"];
-  const currentFolder=selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"";
-  if(currentFolder&&!path.includes("/"))candidates.unshift(currentFolder+"/"+(path.toLowerCase().endsWith(".md")?path:path+".md"));
+  const candidates=[resolved];
+  if(!resolved.toLowerCase().endsWith(".md"))candidates.push(resolved+".md");
+  // A bare wikilink in a nested note first resolves beside the current note,
+  // then falls back to a vault-root note.
+  if(isWiki&&!rawTarget.includes("/")&&!rawTarget.includes("\\")&&!rawTarget.startsWith("/")){
+   const rootTarget=normalizeVaultPath("",rawTarget);
+   if(rootTarget){
+    candidates.push(rootTarget);
+    if(!rootTarget.toLowerCase().endsWith(".md"))candidates.push(rootTarget+".md");
+   }
+  }
+
+  const request=++navigationVersion;
+  const sourcePath=selectedPath;
+  if(!(await saveBeforeSwitch())||request!==navigationVersion)return;
   for(const candidate of [...new Set(candidates)]){
    try{
     const text=await invoke<string>("vault_read_file",{root,relativePath:candidate});
-    selectedPath=candidate;content=text;savedContent=text;mode="edit";error="";return;
-   }catch{/* Try the next vault-relative candidate. */}
+    if(request!==navigationVersion)return;
+    // A user can continue typing while the target file is being read.
+    if(dirty&&!(await saveBeforeSwitch()))return;
+    if(request!==navigationVersion||selectedPath!==sourcePath)return;
+    selectedPath=candidate;
+    selectedFolderPath=parentVaultPath(candidate);
+    content=text;savedContent=text;mode="edit";error="";
+    return;
+   }catch{/* Try the next safe vault-relative candidate. */}
   }
-  error="Связанная заметка не найдена: "+path;
+  if(request===navigationVersion)error="Связанная заметка не найдена: "+rawTarget;
  }
+
  async function createEntry(type:"file"|"folder"){
   if(dirty&&!(await saveCurrent()))return;
   const name=prompt(type==="file"?"Имя новой заметки (без .md можно)":"Имя новой папки");
@@ -122,16 +177,22 @@
  }
  async function renameEntry(path:string){
   if(!path)return;
-  if(path===selectedPath&&dirty&&!(await saveCurrent()))return;
   const current=path.split("/").pop()??path;
-  const name=prompt("Новое имя",current);if(!name||name===current)return;
+  const name=prompt("Новое имя",current);
+  if(!name||name===current)return;
+  const selectedIsInside=selectedPath===path||selectedPath.startsWith(path+"/");
+  if(selectedIsInside&&!(await saveBeforeSwitch()))return;
   try{
    const next=await invoke<string>("vault_rename_entry",{root,relativePath:path,newName:name});
-   if(selectedPath===path)selectedPath=next;
-   if(selectedFolderPath===path)selectedFolderPath=next;
+   // Renaming a directory also changes every open descendant path.
+   selectedPath=remapVaultPath(selectedPath,path,next);
+   selectedFolderPath=remapVaultPath(selectedFolderPath,path,next);
+   expanded=new Set([...expanded].map(value=>remapVaultPath(value,path,next)));
+   children={};
    await refresh();
   }catch(e){error=String(e);}
  }
+
  async function deleteEntry(path:string,isFolder=false){
   if(!path||!confirm(isFolder?"Удалить папку и всё её содержимое?":"Удалить выбранный Markdown-файл?"))return;
   try{
