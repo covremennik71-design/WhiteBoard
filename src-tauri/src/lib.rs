@@ -247,3 +247,24 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("fallmuz2 failed to start");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{safe_relative, validate_entry_name};
+
+    #[test]
+    fn vault_paths_reject_parent_traversal_and_accept_relative_files() {
+        assert!(safe_relative("../outside.md").is_err());
+        assert!(safe_relative("Folder/../../outside.md").is_err());
+        assert!(safe_relative("Folder/Plan.md").is_ok());
+    }
+
+    #[test]
+    fn entry_names_are_portable_and_safe() {
+        assert!(validate_entry_name("Research & Ideas").is_ok());
+        assert!(validate_entry_name("Заметки.md").is_ok());
+        assert!(validate_entry_name("bad:name").is_err());
+        assert!(validate_entry_name("trailing.").is_err());
+        assert!(validate_entry_name("CON.md").is_err());
+    }
+}
