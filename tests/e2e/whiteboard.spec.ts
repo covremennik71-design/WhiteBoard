@@ -13,7 +13,7 @@ test("renders the starter board and persists inline edits after reload", async (
   const note = page.locator(".object.note textarea").first();
   await note.fill("Проверка автосохранения");
   await expect.poll(async () => page.evaluate(() => {
-    const board = JSON.parse(localStorage.getItem("fallmuz2.board.v1") ?? "[]");
+    const board = JSON.parse(localStorage.getItem("whiteboardmbc.board.v1") ?? "[]");
     return board[0]?.content;
   })).toBe("Проверка автосохранения");
 
@@ -47,7 +47,7 @@ test("draws with three brushes and nine colors, then autosaves the stroke", asyn
   await expect(page.locator(".layers .stroke")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Экспорт JSON|Экспорт SVG/ })).toHaveCount(0);
   await expect.poll(async () => page.evaluate(() => {
-    const items = JSON.parse(localStorage.getItem("fallmuz2.board.v1") ?? "[]");
+    const items = JSON.parse(localStorage.getItem("whiteboardmbc.board.v1") ?? "[]");
     return items.find((item: { type: string }) => item.type === "stroke")?.brush ?? null;
   })).toBe("marker");
 
@@ -59,6 +59,66 @@ test("draws with three brushes and nine colors, then autosaves the stroke", asyn
   await page.reload();
   await expect(page.locator(".stroke-layer")).toHaveCount(1);
   await expect(page.locator(".stroke-layer path")).toHaveAttribute("stroke", "#e52d3d");
+});
+
+
+test("adds a file photo, resizes proportionally, and full clear can be undone",async({page})=>{
+ const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII=","base64");
+ await page.locator('input[type="file"][accept="image/*"]').setInputFiles({name:"photo.png",mimeType:"image/png",buffer:png});
+ const image=page.locator(".object.image");await expect(image).toHaveCount(1);await expect(image.locator("img")).toHaveAttribute("alt","photo.png");
+ const bounds=await image.boundingBox(),handle=await image.locator(".resize-handle").boundingBox();if(!bounds||!handle)throw new Error("Image resize handle missing");
+ const ratio=bounds.width/bounds.height;
+ await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();await page.mouse.move(handle.x+85,handle.y+55,{steps:5});await page.mouse.up();
+ const resized=await image.boundingBox();if(!resized)throw new Error("Resized image missing");
+ expect(Math.abs(resized.width/resized.height-ratio)).toBeLessThan(.03);
+ page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Полностью очистить холст"}).click();
+ await expect(page.locator(".object.image")).toHaveCount(0);
+ await page.getByRole("button",{name:"Отменить действие"}).click();await expect(page.locator(".object.image")).toHaveCount(1);
+});
+
+test("pastes images from clipboard and accepts dragged image files",async({page})=>{
+ await page.evaluate(()=>{
+  const bytes=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII="),c=>c.charCodeAt(0));
+  const clipboard=new DataTransfer();clipboard.items.add(new File([bytes],"clipboard.png",{type:"image/png"}));
+  window.dispatchEvent(new ClipboardEvent("paste",{clipboardData:clipboard,bubbles:true,cancelable:true}));
+ });
+ await expect(page.locator(".object.image")).toHaveCount(1);
+ await page.evaluate(()=>{
+  const bytes=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII="),c=>c.charCodeAt(0));
+  const transfer=new DataTransfer();transfer.items.add(new File([bytes],"dragged.png",{type:"image/png"}));
+  const board=document.querySelector(".board")!;
+  board.dispatchEvent(new DragEvent("dragover",{dataTransfer:transfer,bubbles:true,cancelable:true}));
+  board.dispatchEvent(new DragEvent("drop",{dataTransfer:transfer,bubbles:true,cancelable:true,clientX:500,clientY:280}));
+ });
+ await expect(page.locator(".object.image")).toHaveCount(2);
+});
+
+test("brush and eraser widths are configurable, and eraser removes only a stroke section",async({page})=>{
+ await page.getByRole("button",{name:"Рисование"}).click();
+ const bounds=await page.locator(".board").boundingBox();if(!bounds)throw new Error("Canvas missing");
+ await page.getByRole("slider",{name:"Размер кисти"}).evaluate((e:HTMLInputElement)=>{e.value="16";e.dispatchEvent(new Event("input",{bubbles:true}));});
+ await page.mouse.move(bounds.x+200,bounds.y+440);await page.mouse.down();await page.mouse.move(bounds.x+700,bounds.y+440,{steps:20});await page.mouse.up();
+ await expect(page.locator(".stroke-layer path")).toHaveAttribute("stroke-width","16");
+ await page.getByRole("button",{name:"Ластик"}).click();
+ await page.getByRole("slider",{name:"Размер ластика"}).evaluate((e:HTMLInputElement)=>{e.value="40";e.dispatchEvent(new Event("input",{bubbles:true}));});
+ await page.mouse.move(bounds.x+450,bounds.y+440);await page.mouse.down();await page.mouse.move(bounds.x+451,bounds.y+441);await page.mouse.up();
+ await expect(page.locator(".stroke-layer")).toHaveCount(2);
+});
+
+test("recent items panel fills the remaining sidebar height",async({page})=>{
+ const aside=await page.locator(".left").boundingBox(),recent=await page.locator(".recent-block").boundingBox();
+ if(!aside||!recent)throw new Error("Sidebar layout missing");
+ expect(recent.height).toBeGreaterThan(aside.height*.4);
+});
+
+test("migrates existing board data to the renamed app storage namespace",async({page})=>{
+ await page.evaluate(()=>{
+  const legacyPrefix=["fall","muz2"].join("");
+  localStorage.setItem(`${legacyPrefix}.board.v1`,JSON.stringify([{id:"legacy-note",type:"note",x:10,y:10,width:270,height:206,content:"Existing board kept",color:"#f6eee6"}]));
+  localStorage.removeItem("whiteboardmbc.board.v1");localStorage.removeItem("whiteboardmbc.projects.v1");localStorage.removeItem("whiteboardmbc.active-project");
+ });
+ await page.reload();await expect(page.locator(".object.note textarea")).toHaveValue("Existing board kept");
+ await expect.poll(async()=>page.evaluate(()=>localStorage.getItem("whiteboardmbc.board.v1"))).toContain("legacy-note");
 });
 
 test("adds a rectangle, edits its text and clamps inspector geometry", async ({ page }) => {
@@ -113,6 +173,52 @@ test("imports valid JSON into the board", async ({ page }) => {
   await expect(page.locator(".object")).toHaveCount(1);
   await expect(page.locator(".object")).toHaveAttribute("aria-label", "Прямоугольник: Imported object");
 
+});
+
+test("resolves physical shortcuts when the active layout produces different characters", async ({ page }) => {
+  await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "л", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true
+    }));
+  });
+  await expect(page.getByRole("textbox", { name: "Найти на доске" })).toBeFocused();
+
+  await page.getByRole("textbox", { name: "Найти на доске" }).press("Escape");
+  await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "и", code: "KeyB", bubbles: true, cancelable: true
+    }));
+  });
+  await expect(page.getByRole("button", { name: "Рисование" })).toHaveClass(/chosen/);
+  await page.evaluate(()=>window.dispatchEvent(new KeyboardEvent("keydown",{key:"у",code:"KeyE",bubbles:true,cancelable:true})));
+  await expect(page.getByRole("button",{name:"Ластик"})).toHaveClass(/chosen/);
+});
+
+test("maps Mouse 5 and Mouse 6 side buttons to undo and redo", async ({ page }) => {
+  await page.getByRole("button", { name: "Прямоугольник" }).click();
+  await page.locator(".board").click({ position: { x: 760, y: 590 } });
+  await expect(page.locator(".object")).toHaveCount(7);
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new PointerEvent("pointerdown", {
+      pointerType: "mouse", button: 3, bubbles: true, cancelable: true
+    }));
+  });
+  await expect(page.locator(".object")).toHaveCount(6);
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new PointerEvent("pointerdown", {
+      pointerType: "mouse", button: 4, bubbles: true, cancelable: true
+    }));
+  });
+  await expect(page.locator(".object")).toHaveCount(7);
+
+  const prevented = await page.evaluate(() => {
+    const event = new MouseEvent("auxclick", { button: 3, bubbles: true, cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
 });
 
 test("shows the keyboard shortcuts dialog", async ({ page }) => {
