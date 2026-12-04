@@ -260,7 +260,7 @@ export function toSvg(items: Item[]): string {
     }
     if (item.type === "image") return item.imageData
       ? '<image x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" href="' + escapeXml(item.imageData) + '" preserveAspectRatio="xMidYMid meet"/>'
-      : '<rect x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" fill="#f3f1ed"/>;
+      : '<rect x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" fill="#f3f1ed"/>';
     if (item.type === "line") {
       return '<line x1="' + item.x + '" y1="' + item.y + '" x2="' +
         (item.x + item.width) + '" y2="' + (item.y + item.height) +
