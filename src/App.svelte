@@ -4,6 +4,8 @@
  import {WIDTH,HEIGHT,COLORS,createItem,createId,starter,validate,toSvg,type Item,type Kind} from "./lib/board";
  type Tool="select"|Kind;
  type Project={id:string;title:string;items:Item[];updatedAt:number};
+ type RecentEntry={kind:"project"|"document";id:string;title:string;path?:string;subtitle?:string};
+ type OpenRequest={path:string;token:number};
  const tools:{id:Tool;glyph:string;label:string}[]=[
   {id:"select",glyph:"↖",label:"Выбор"},{id:"note",glyph:"▤",label:"Заметка"},{id:"rect",glyph:"▰",label:"Прямоугольник"},{id:"para",glyph:"▱",label:"Параллелограмм"},{id:"text",glyph:"T",label:"Текст"},{id:"line",glyph:"／",label:"Линия"}
  ];
@@ -17,6 +19,14 @@
  const initialProjects=loadProjects();
  const storedActive=localStorage.getItem(activeKey);
  const initialProject=initialProjects.find(p=>p.id===storedActive)??initialProjects[0];
+ const recentKey="fallmuz2.recent-opened.v1";
+ function loadRecent():RecentEntry[]{try{const raw=localStorage.getItem(recentKey);const parsed=raw?JSON.parse(raw):[];return Array.isArray(parsed)?parsed.filter((v:any)=>v&&["project","document"].includes(v.kind)&&typeof v.id==="string"&&typeof v.title==="string").slice(0,8):[];}catch{return [];}}
+ let recentEntries=$state<RecentEntry[]>(loadRecent());
+ let vaultOpenRequest=$state<OpenRequest|null>(null);
+ let recentToken=0;
+ function rememberRecent(entry:RecentEntry){recentEntries=[entry,...recentEntries.filter(v=>!(v.kind===entry.kind&&v.id===entry.id))].slice(0,8);try{localStorage.setItem(recentKey,JSON.stringify(recentEntries));}catch{}}
+ function rememberDocument(entry:{path:string;title:string;kind:string}){rememberRecent({kind:"document",id:entry.path,path:entry.path,title:entry.title,subtitle:entry.kind.toUpperCase()});}
+ function openRecent(entry:RecentEntry){if(entry.kind==="project"){const p=projects.find(v=>v.id===entry.id);if(p)openProject(p);}else if(entry.path){vaultOpenRequest={path:entry.path,token:++recentToken};view="vault";selectedId=null;}}
  let projects=$state<Project[]>(initialProjects);
  let activeProjectId=$state(initialProject.id);
  let activeProject=$derived(projects.find(p=>p.id===activeProjectId)??projects[0]);
@@ -52,6 +62,7 @@
    if(e.key==="Delete"||e.key==="Backspace")remove();else if(["v","n","r","p","t"].includes(e.key.toLowerCase()))tool=({v:"select",n:"note",r:"rect",p:"para",t:"text"} as Record<string,Tool>)[e.key.toLowerCase()];else if(e.key==="Escape"){tool="select";selectedId=null;noteMenuId=null;}
   };
   window.addEventListener("keydown",keys);
+  rememberRecent({kind:"project",id:activeProjectId,title});
   if(!window.__TAURI_INTERNALS__&&"serviceWorker" in navigator&&import.meta.env.PROD)navigator.serviceWorker.register("/sw.js").catch(()=>{});
   return()=>{window.removeEventListener("keydown",keys);if(timer)clearTimeout(timer);};
  });
@@ -72,22 +83,21 @@
  function importJson(e:Event){const input=e.currentTarget as HTMLInputElement,file=input.files?.[0];if(!file)return;if(file.size>2*1024*1024){notify("Файл слишком большой (максимум 2 МБ)");input.value="";return;}const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(String(reader.result)),parsed=validate(data?.items??data);if(!parsed)throw Error("invalid board");items=parsed;if(typeof data?.title==="string")title=data.title.slice(0,80);selectedId=null;notify("Доска импортирована");}catch{notify("Некорректный JSON");}};reader.onerror=()=>notify("Не удалось прочитать файл");reader.readAsText(file);input.value="";}
  function zoomBy(v:number){zoom=Math.max(.3,Math.min(1.8,Number((zoom+v).toFixed(2))));}
  function canvasWheel(e:WheelEvent){if(e.ctrlKey||e.metaKey){e.preventDefault();zoomBy(e.deltaY>0?-.06:.06);}}
- function createProject(){const p:Project={id:createId(),title:"Новый проект",items:[],updatedAt:Date.now()};projects=[...projects,p];activeProjectId=p.id;items=[];title=p.title;selectedId=null;view="board";notify("Создан новый проект");}
- function openProject(p:Project){activeProjectId=p.id;items=[...p.items];title=p.title;selectedId=null;view="board";}
+ function createProject(){const p:Project={id:createId(),title:"Новый проект",items:[],updatedAt:Date.now()};projects=[...projects,p];activeProjectId=p.id;items=[];title=p.title;selectedId=null;view="board";rememberRecent({kind:"project",id:p.id,title:p.title});notify("Создан новый проект");}
+ function openProject(p:Project){activeProjectId=p.id;items=[...p.items];title=p.title;selectedId=null;view="board";rememberRecent({kind:"project",id:p.id,title:p.title});}
  function deleteProject(id:string){if(projects.length===1){notify("Нельзя удалить единственный проект");return;}if(!confirm("Удалить этот проект и его содержимое?"))return;const rest=projects.filter(p=>p.id!==id);projects=rest;if(activeProjectId===id){activeProjectId=rest[0].id;items=[...rest[0].items];title=rest[0].title;}notify("Проект удалён");}
 </script>
 <svelte:head><title>fallmuz2 — Whiteboard</title><meta name="theme-color" content="#f7f7f5"/></svelte:head>
 <div class="app">
- <header class="topbar"><div class="brand"><div class="mark">f<i></i></div><div><b>fallmuz<span>2</span></b><small>VISUAL WORKSPACE</small></div></div><div class="crumb">ПРОСТРАНСТВО <b>/</b> {view==="library"?"БИБЛИОТЕКА":view==="vault"?"ФАЙЛЫ":"WHITEBOARD"}</div><div class="grow"></div><div class="save"><i></i>{saved}</div><button class="help" title="Горячие клавиши" aria-label="Горячие клавиши" onclick={()=>help=!help}>?</button><button class="export" onclick={saveLocal}>Сохранить</button></header>
+ <header class="topbar"><div class="brand"><div class="mark">f<i></i></div><div><b>fallmuz<span>2</span></b><small>VISUAL WORKSPACE</small></div></div><div class="crumb">ПРОСТРАНСТВО <b>/</b> {view==="library"?"БИБЛИОТЕКА":view==="vault"?"ДОКУМЕНТЫ":"WHITEBOARD"}</div><div class="grow"></div><div class="save"><i></i>{saved}</div><button class="help" title="Горячие клавиши" aria-label="Горячие клавиши" onclick={()=>help=!help}>?</button><button class="export" onclick={saveLocal}>Сохранить</button></header>
  <div class="layout">
-  <aside class="left"><div class="cap">WORKSPACE <span>01</span></div><button class:active={view==="library"} class="nav" onclick={()=>{view="library";selectedId=null;}}><i>01</i><b>▦</b>Библиотека</button><button class:active={view==="vault"} class="nav" onclick={()=>{view="vault";selectedId=null;}}><i>02</i><b>▤</b>Файлы</button><div class="rule"></div>{#if view==="board"}<div class="cap">ТЕКУЩИЙ ПРОЕКТ</div><div class="project"><i></i>{title}</div>{/if}<div class="profile"><b>F2</b><span><strong>Локальное пространство</strong><small>Данные на этом устройстве</small></span></div></aside>
+  <aside class="left"><div class="cap">WORKSPACE <span>01</span></div><button class:active={view==="library"} class="nav" onclick={()=>{view="library";selectedId=null;}}><i>01</i><b>▦</b>Библиотека</button><button class:active={view==="vault"} class="nav" onclick={()=>{view="vault";selectedId=null;}}><i>02</i><b>▤</b>Документы</button><div class="rule"></div><div class="recent-block"><div class="cap">НЕДАВНО ОТКРЫТЫЕ</div>{#if recentEntries.length}{#each recentEntries as entry}<button class="recent-item" title={entry.title} onclick={()=>openRecent(entry)}><i>{entry.kind==="project"?"▦":(entry.title.split(".").pop()??"DOC").slice(0,4).toUpperCase()}</i><span>{entry.title}<small>{entry.kind==="project"?"ПРОЕКТ":entry.subtitle??"ДОКУМЕНТ"}</small></span></button>{/each}{:else}<div class="recent-empty">Пока ничего не открыто</div>{/if}</div><div class="profile"><b>F2</b><span><strong>Локальное пространство</strong><small>Данные на этом устройстве</small></span></div></aside>
   <main class="center">
+   <div class="vault-screen" hidden={view!=="vault"}><VaultExplorer onClose={()=>view="board"} onRecentlyOpened={rememberDocument} openRequest={vaultOpenRequest}/></div>
    {#if view==="library"}
     <div class="library-head"><div><small>WORKSPACE / PROJECTS</small><h1>Библиотека проектов</h1><p>Все доски хранятся локально на этом устройстве.</p></div><span>{projects.length.toString().padStart(2,"0")} ПРОЕКТА</span></div>
     <div class="project-grid">{#each projects as p,i}<article class="project-card"><button class="project-open" onclick={()=>openProject(p)}><div class="project-preview"><span>{(i+1).toString().padStart(2,"0")} / PROJECT</span><b>{p.title}</b><i></i><small>{p.items.length} ОБЪЕКТОВ</small></div><strong>{p.title}</strong><small>Изменён: {new Date(p.updatedAt).toLocaleDateString("ru-RU")}</small></button><button class="project-delete" aria-label={"Удалить "+p.title} title="Удалить проект" onclick={()=>deleteProject(p.id)}>×</button></article>{/each}<button class="new-project" onclick={createProject}><b>＋</b><strong>Создать новый</strong><small>Пустая доска</small></button></div>
-   {:else if view==="vault"}
-    <VaultExplorer onClose={()=>view="board"}/>
-   {:else}
+   {:else if view==="board"}
     <div class="heading"><div><small>01 — CANVAS / OVERVIEW</small><input class="title" bind:value={title} aria-label="Название доски" maxlength="80"><div class="sub">{items.length.toString().padStart(2,"0")} ОБЪЕКТОВ <i></i> АВТОСОХРАНЕНИЕ ВКЛЮЧЕНО</div></div><div class="heading-right"><label class="search">⌕ <input bind:this={searchInput} aria-label="Найти на доске" bind:value={query} placeholder="Найти на доске"><kbd>CTRL K</kbd></label><button class="square" title="Импорт JSON" onclick={()=>fileInput?.click()}>↑</button><input bind:this={fileInput} class="hidden" type="file" accept=".json,application/json" onchange={importJson}></div></div>
     <div class="tools">{#each tools as t}<button class:chosen={tool===t.id} title={t.label} aria-label={t.label} onclick={()=>tool=t.id}>{t.glyph}</button>{/each}<i></i><span>{tools.find(t=>t.id===tool)?.label}</span><div class="grow"></div><button class="zoom" onclick={()=>zoomBy(-.1)}>−</button><b class="percent">{Math.round(zoom*100)}%</b><button class="zoom" onclick={()=>zoomBy(.1)}>＋</button><button class="resetzoom" onclick={()=>zoom=.82}>СБРОС</button></div>
     <div class="viewport" onwheel={canvasWheel}><div class="stage" style={"width:"+(WIDTH*zoom)+"px;height:"+(HEIGHT*zoom)+"px"}><div class="board" role="application" aria-label="Холст доски" bind:this={board} style={"width:"+WIDTH+"px;height:"+HEIGHT+"px;transform:scale("+zoom+")"} onpointerdown={place}><div class="grid"></div><div class="watermark"><small>F2 / 26</small><b>IDEAS<br>IN FORM.</b><i></i></div><div class="coords top">BOARD / {activeProjectId.slice(0,6).toUpperCase()}</div><div class="coords bottom">1600 × 1040 PX <i>•</i> LOCAL CANVAS</div>
