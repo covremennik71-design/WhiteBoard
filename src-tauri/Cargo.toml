@@ -1,8 +1,8 @@
 [package]
-name = "fallmuz2"
+name = "whiteboardmbc"
 version = "1.0.0"
-description = "fallmuz2 geometric whiteboard"
-authors = ["fallmuz2"]
+description = "whiteboardmbc geometric whiteboard"
+authors = ["whiteboardmbc"]
 edition = "2021"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

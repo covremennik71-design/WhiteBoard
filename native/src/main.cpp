@@ -1,4 +1,4 @@
-#include "fallmuz/geometry.hpp"
+#include "whiteboardmbc/geometry.hpp"
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -19,12 +19,12 @@ double parse_number(const char* text) {
 
 int main(int argc, char** argv) {
     if (argc != 5) {
-        std::cerr << "Usage: fallmuz-core <x> <y> <width> <height>\n";
+        std::cerr << "Usage: whiteboardmbc-core <x> <y> <width> <height>\n";
         return 2;
     }
 
     try {
-        const auto result = fallmuz::bounds({
+        const auto result = whiteboardmbc::bounds({
             parse_number(argv[1]), parse_number(argv[2]),
             parse_number(argv[3]), parse_number(argv[4])
         });

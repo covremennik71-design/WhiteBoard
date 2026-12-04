@@ -1,11 +1,11 @@
-#include "fallmuz/geometry.hpp"
+#include "whiteboardmbc/geometry.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
 
-namespace fallmuz {
+namespace whiteboardmbc {
 namespace {
 std::string escape_xml_attribute(const std::string& value) {
     std::string escaped;
