@@ -152,10 +152,12 @@
   if(!href)return;
 
   const isWiki=href.startsWith("vault:");
-  if(!isWiki&&!href.toLowerCase().split(/[?#]/,1)[0].endsWith(".md"))return;
+  if(!isWiki&&(/^(https?:|mailto:|#)/i.test(href)||!href.toLowerCase().split(/[?#]/,1)[0].endsWith(".md")))return;
   let rawTarget=isWiki?href.slice(6):href;
   rawTarget=rawTarget.split(/[?#]/,1)[0];
-  const resolved=normalizeVaultPath(selectedPath,rawTarget);
+  // Obsidian-style [[folder/note]] links are vault-root-relative; regular
+  // Markdown links remain relative to the current document.
+  const resolved=normalizeVaultPath(isWiki&&rawTarget.includes("/")&&!rawTarget.startsWith("../")&&!rawTarget.startsWith("./")?"":selectedPath,rawTarget);
   if(!resolved){event.preventDefault();error="Ссылка ведёт за пределы хранилища или содержит недопустимый путь.";return;}
 
   event.preventDefault();
@@ -232,11 +234,15 @@
   if(destination===currentParent)return;
 
   const selectedIsInside=selectedPath===path||selectedPath.startsWith(path+"/");
+  const folderIsInside=selectedFolderPath===path||selectedFolderPath.startsWith(path+"/");
   if(selectedIsInside&&!(await saveBeforeSwitch()))return;
   try{
    const next=await invoke<string>("vault_move_entry",{root,relativePath:path,destinationPath:destination});
-   selectedPath=remapVaultPath(selectedPath,path,next);
-   selectedFolderPath=selectedPath?parentVaultPath(selectedPath):remapVaultPath(selectedFolderPath,path,next);
+   if(selectedIsInside){
+    selectedPath=remapVaultPath(selectedPath,path,next);
+    selectedFolderPath=parentVaultPath(selectedPath);
+   }
+   if(folderIsInside)selectedFolderPath=remapVaultPath(selectedFolderPath,path,next);
    expanded=new Set([...expanded].map(value=>remapVaultPath(value,path,next)));
    children={};
    await refresh();
