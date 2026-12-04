@@ -23,6 +23,8 @@ test("renders the starter board and persists inline edits after reload", async (
 
 test("draws with three brushes and nine colors, then autosaves the stroke", async ({ page }) => {
   await page.getByRole("button", { name: "Рисование" }).click();
+  await expect(page.getByRole("button", { name: /^Кисть / })).toHaveCount(3);
+  await expect(page.getByRole("button", { name: /^Цвет #/ })).toHaveCount(9);
   await page.getByRole("button", { name: "Кисть Маркер" }).click();
   await page.getByRole("button", { name: "Цвет #e52d3d" }).click();
 
@@ -126,4 +128,5 @@ test("keeps recently opened navigation visible across workspace sections", async
   await expect(page.getByText("Хранилище не выбрано")).toBeVisible();
   await expect(page.getByRole("button", { name: "Выбрать папку" })).toBeVisible();
   await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toHaveCount(0);
 });
