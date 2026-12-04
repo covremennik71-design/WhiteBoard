@@ -164,7 +164,8 @@
  function duplicate(){if(!selected)return;const copy={...selected,id:createId(),x:Math.min(WIDTH-selected.width,selected.x+26),y:Math.min(HEIGHT-selected.height,selected.y+26)};rememberUndo();items=[...items,copy];selectedId=copy.id;}
  function importJson(e:Event){const input=e.currentTarget as HTMLInputElement,file=input.files?.[0];if(!file)return;if(file.size>2*1024*1024){notify("Файл слишком большой (максимум 2 МБ)");input.value="";return;}const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(String(reader.result)),parsed=validate(data?.items??data);if(!parsed)throw Error("invalid board");rememberUndo();items=parsed;if(typeof data?.title==="string")title=data.title.slice(0,80);selectedId=null;notify("Доска импортирована");}catch{notify("Некорректный JSON");}};reader.onerror=()=>notify("Не удалось прочитать файл");reader.readAsText(file);input.value="";}
  async function insertImageFile(file:File,position?:StrokePoint){
-  if(!file.type.startsWith("image/")){notify("Можно добавить только изображение");return;}
+  const knownImageExtension=/\.(png|jpe?g|gif|webp|bmp|avif|tiff?)$/i.test(file.name);
+  if(file.type&&!file.type.startsWith("image/")&&!knownImageExtension){notify("Можно добавить только изображение");return;}
   if(file.size>MAX_IMAGE_FILE_BYTES){notify("Изображение слишком большое: максимум 20 МБ");return;}
   if(items.filter(item=>item.type==="image").length>=MAX_CANVAS_IMAGES){notify("На одном холсте можно разместить до четырёх изображений");return;}
   if(items.length>=MAX_ITEMS){notify("Достигнут лимит объектов на доске");return;}
@@ -196,8 +197,39 @@
  }
  function chooseImage(){imageInput?.click();}
  function handleImageInput(event:Event){const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];if(file)void insertImageFile(file);input.value="";}
- function handleCanvasDrop(event:DragEvent){event.preventDefault();dropActive=false;const file=Array.from(event.dataTransfer?.files??[]).find(item=>item.type.startsWith("image/"));if(!file){notify("Перетащите на холст файл изображения");return;}void insertImageFile(file,canvasPoint(event as unknown as PointerEvent));}
- function pasteImage(event:ClipboardEvent){const target=event.target;const editing=target instanceof HTMLElement&&(["INPUT","TEXTAREA"].includes(target.tagName)||target.isContentEditable);if(view!=="board"||standaloneDoc||editing)return;const image=Array.from(event.clipboardData?.items??[]).find(item=>item.type.startsWith("image/"))?.getAsFile();if(image){event.preventDefault();void insertImageFile(image);}}
+ function isImageFile(file:File){return file.type.startsWith("image/")||/\.(png|jpe?g|gif|webp|bmp|avif|tiff?)$/i.test(file.name);}
+ function getTransferImage(files:FileList|null|undefined,items:DataTransferItemList|null|undefined):File|null{
+  const fromFiles=Array.from(files??[]).find(isImageFile);
+  if(fromFiles)return fromFiles;
+  for(const item of Array.from(items??[])){
+   if(item.kind!=="file")continue;
+   const file=item.getAsFile();
+   if(file&&(isImageFile(file)||!file.type))return file;
+  }
+  return null;
+ }
+ function handleCanvasDrop(event:DragEvent){
+  event.preventDefault();dropActive=false;
+  const file=getTransferImage(event.dataTransfer?.files,event.dataTransfer?.items);
+  if(!file){notify("Перетащите на холст файл изображения");return;}
+  void insertImageFile(file,canvasPoint(event as unknown as PointerEvent));
+ }
+ function pasteImage(event:ClipboardEvent){
+  if(view!=="board"||standaloneDoc||!event.clipboardData)return;
+  const image=getTransferImage(event.clipboardData.files,event.clipboardData.items);
+  if(image){
+   event.preventDefault();
+   void insertImageFile(image);
+   return;
+  }
+  // Some clipboard providers expose a copied image as HTML with an embedded data URL.
+  const html=event.clipboardData.getData("text/html");
+  const embedded=html.match(/<img\\b[^>]*?src=["'](data:image\\/(?:png|jpeg|webp|gif|bmp);base64,[a-z0-9+/=]+)["']/i)?.[1];
+  if(embedded){
+   event.preventDefault();
+   void fetch(embedded).then(response=>response.blob()).then(blob=>insertImageFile(new File([blob],"clipboard-image",{type:blob.type}))).catch(()=>notify("Не удалось прочитать изображение из буфера"));
+  }
+ }
  function zoomBy(v:number){zoom=Math.max(.3,Math.min(1.8,Number((zoom+v).toFixed(2))));}
  function canvasWheel(e:WheelEvent){if(e.ctrlKey||e.metaKey){e.preventDefault();zoomBy(e.deltaY>0?-.06:.06);}}
  function createProject(){const p:Project={id:createId(),title:"Новый проект",items:[],updatedAt:Date.now()};projects=[...projects,p];activeProjectId=p.id;items=[];title=p.title;selectedId=null;undoStack=[];redoStack=[];view="board";rememberRecent({kind:"project",id:p.id,title:p.title});notify("Создан новый проект");}
@@ -221,7 +253,7 @@
      {#each shown.filter(item=>item.type!=="stroke") as item,n}
       <div class={"object "+item.type+(selectedId===item.id?" selected":"")} class:red={item.color==="#e52d3d"} style={"left:"+item.x+"px;top:"+item.y+"px;width:"+item.width+"px;height:"+item.height+"px;--tone:"+item.color} role="group" aria-label={kind(item.type)+": "+item.content} onpointerdown={e=>startPointer(e,item,"drag")} onpointermove={move} onpointerup={stop} onpointercancel={stop}>
        {#if item.type==="note"}<div class="meta"><i></i>NOTE / {(n+1).toString().padStart(2,"0")}<button class="note-menu-trigger" aria-label="Меню заметки" title="Настройки заметки" onclick={e=>{e.stopPropagation();noteMenuId=noteMenuId===item.id?null:item.id;}}>•••</button></div><textarea value={item.content} oninput={e=>editContent(item.id,e.currentTarget.value)} class="edit note-edit" aria-label="Текст заметки" onpointerdown={e=>{e.stopPropagation();selectedId=item.id;}} onwheel={e=>e.stopPropagation()}></textarea>{#if noteMenuId===item.id}<div class="note-menu" role="menu"><button role="menuitem" onclick={()=>{selectedId=item.id;noteMenuId=null;notify("Настройки заметки открыты в инспекторе");}}>Настройки заметки</button><button role="menuitem" onclick={()=>{const copy={...item,id:createId(),x:Math.min(WIDTH-item.width,item.x+22),y:Math.min(HEIGHT-item.height,item.y+22)};rememberUndo();items=[...items,copy];selectedId=copy.id;noteMenuId=null;}}>Дублировать</button><button role="menuitem" onclick={()=>{selectedId=item.id;remove();noteMenuId=null;}}>Удалить заметку</button></div>{/if}
-       {:else if item.type==="image"}<img class="canvas-image" src={imageSources[item.id]??item.imageData??""} alt={item.content||"Изображение на холсте"} draggable="false"/>
+       {:else if item.type==="image"}{#if imageSources[item.id]||item.imageData}<img class="canvas-image" src={imageSources[item.id]??item.imageData??""} alt={item.content||"Изображение на холсте"} draggable="false" onerror={()=>notify("Не удалось отобразить изображение: "+item.content)}/>{:else}<div class="image-loading" role="status">Загрузка изображения…</div>{/if}
        {:else if item.type==="text"}<textarea value={item.content} oninput={e=>editContent(item.id,e.currentTarget.value)} class="edit text-edit" aria-label="Заголовок" onpointerdown={e=>{e.stopPropagation();selectedId=item.id;}}></textarea>
        {:else if item.type==="line"}<div class="line-inner"></div>
        {:else}<div class="meta">0{n+1} / {item.type==="para"?"FORM":"BLOCK"}</div><textarea value={item.content} oninput={e=>editContent(item.id,e.currentTarget.value)} class="edit shape-edit" aria-label="Текст фигуры" onpointerdown={e=>{e.stopPropagation();selectedId=item.id;}}></textarea>{/if}
