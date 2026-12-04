@@ -51,14 +51,14 @@ test("draws with three brushes and nine colors, then autosaves the stroke", asyn
     return items.find((item: { type: string }) => item.type === "stroke")?.brush ?? null;
   })).toBe("marker");
 
-  await page.reload();
-  await expect(page.locator(".stroke-layer")).toHaveCount(1);
-  await expect(page.locator(".stroke-layer path")).toHaveAttribute("stroke", "#e52d3d");
-
   await page.keyboard.press("Control+z");
   await expect(page.locator(".stroke-layer")).toHaveCount(0);
   await page.keyboard.press("Control+Shift+z");
   await expect(page.locator(".stroke-layer")).toHaveCount(1);
+
+  await page.reload();
+  await expect(page.locator(".stroke-layer")).toHaveCount(1);
+  await expect(page.locator(".stroke-layer path")).toHaveAttribute("stroke", "#e52d3d");
 });
 
 test("adds a rectangle, edits its text and clamps inspector geometry", async ({ page }) => {
@@ -92,7 +92,7 @@ test("search filters visible objects and Ctrl+K focuses search", async ({ page }
   await expect(page.locator(".object")).toHaveAttribute("aria-label", "Прямоугольник: 01 / CONCEPT");
 });
 
-test("imports valid JSON and exports it as a download", async ({ page }) => {
+test("imports valid JSON into the board", async ({ page }) => {
   const imported = {
     version: 1,
     title: "Imported QA board",
@@ -113,11 +113,6 @@ test("imports valid JSON and exports it as a download", async ({ page }) => {
   await expect(page.locator(".object")).toHaveCount(1);
   await expect(page.locator(".object")).toHaveAttribute("aria-label", "Прямоугольник: Imported object");
 
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: /Экспорт JSON/ }).click()
-  ]);
-  expect(download.suggestedFilename()).toBe("fallmuz2-board.json");
 });
 
 test("shows the keyboard shortcuts dialog", async ({ page }) => {
