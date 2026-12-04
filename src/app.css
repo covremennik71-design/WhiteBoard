@@ -52,3 +52,37 @@
 .right-bottom{display:flex;flex-direction:column;gap:7px}
 .right-bottom button{width:100%}
 @media(max-width:850px){.nav{width:42px;justify-content:center;padding:0;font-size:0}.nav b{font-size:17px}.library-head{padding-top:28px}.project-grid{grid-template-columns:repeat(auto-fill,minmax(155px,1fr))}}
+
+.vault-screen{height:100%;min-height:0;display:flex;flex-direction:column}
+.vault-screen[hidden]{display:none!important}
+.recent-block{display:flex;flex-direction:column;gap:2px;min-height:0;max-height:255px;overflow:auto;padding:0 0 9px}
+.recent-block .cap{margin-bottom:7px;padding:0 8px}
+.recent-item{width:100%;min-height:37px;display:flex;align-items:center;gap:8px;padding:4px 7px;border:0;background:transparent;text-align:left;color:#77746d}
+.recent-item:hover{background:#fff3f3;color:#bd1e2d}
+.recent-item>i{width:27px;height:27px;flex:0 0 27px;display:grid;place-items:center;background:#f6f4f0;color:#b75a62;font:7px var(--mono);font-style:normal;overflow:hidden}
+.recent-item>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px}
+.recent-item small{display:block;margin-top:3px;color:#b5b1a9;font:7px var(--mono);letter-spacing:.04em}
+.recent-empty{padding:2px 9px 10px;color:#b5b1a9;font-size:8px;line-height:1.5}
+@media(max-width:850px){.recent-block{display:none}}
+
+/* Freehand drawing tools */
+.tools{overflow-x:auto;scrollbar-width:thin}
+.tools::-webkit-scrollbar{height:3px}
+.tools .drawing-controls{display:flex;align-items:center;gap:4px;flex:0 0 auto;padding:0 5px}
+.drawing-controls>button{height:28px;min-width:27px;padding:0 5px;display:grid;place-items:center;border:1px solid transparent;background:transparent;color:#777;font-size:13px}
+.drawing-controls>button.brush-active{border-color:#e52d3d;background:#fff0f1;color:#bd1e2d}
+.drawing-controls>button[style*="--draw-color"]{width:15px;min-width:15px;height:15px;padding:0;border-radius:50%;border:1px solid #d8d5ce;background:var(--draw-color);position:relative}
+.drawing-controls>button.color-active:after{content:"";position:absolute;inset:-4px;border:1px solid #e52d3d;border-radius:50%}
+.drawing-controls .palette-divider{height:20px;width:1px;flex:0 0 1px;background:#e9e8e4;margin:0 3px}
+.board.drawing{cursor:crosshair;touch-action:none}
+.board.drawing .object{pointer-events:none}
+.stroke-layer{position:absolute;z-index:3;display:block;overflow:visible;pointer-events:none;user-select:none}
+.stroke-layer path{pointer-events:none}
+.swatches{flex-wrap:wrap}
+
+
+/* Live freehand preview and canvas history controls */
+.drawing-preview{position:absolute;inset:0;z-index:8;width:100%;height:100%;overflow:visible;pointer-events:none}
+.tools .history-button{width:27px;height:29px;flex:0 0 27px;border:1px solid #ebe9e4;background:#fff;color:#777;font-size:18px;line-height:1}
+.tools .history-button:hover:not(:disabled){border-color:#e52d3d;color:#bd1e2d;background:#fff6f6}
+.tools .history-button:disabled{opacity:.32;cursor:not-allowed}

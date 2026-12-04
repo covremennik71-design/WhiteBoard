@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { renderMarkdown } from "../src/lib/markdown";
 import {
-  COLORS, HEIGHT, MAX_ITEMS, MAX_TEXT_LENGTH, WIDTH,
-  createItem, starter, toSvg, validate, type Item
+  COLORS, HEIGHT, MAX_ITEMS, MAX_TEXT_LENGTH, MAX_STROKE_POINTS, WIDTH,
+  BRUSH_STYLES, createItem, createStroke, starter, toSvg, validate, type Item
 } from "../src/lib/board";
 
 describe("board model", () => {
@@ -22,6 +22,30 @@ describe("board model", () => {
       expect(item.x + item.width).toBeLessThanOrEqual(WIDTH);
       expect(item.y + item.height).toBeLessThanOrEqual(HEIGHT);
     }
+  });
+
+  it("creates a bounded, serializable freehand stroke with brush settings", () => {
+    const stroke = createStroke([
+      { x: 100, y: 80 }, { x: 120, y: 95 }, { x: 145, y: 110 }
+    ], "#e52d3d", "marker")!;
+    expect(stroke.type).toBe("stroke");
+    expect(stroke.brush).toBe("marker");
+    expect(stroke.color).toBe("#e52d3d");
+    expect(stroke.x).toBe(100);
+    expect(stroke.y).toBe(80);
+    expect(stroke.points).toEqual([{ x: 0, y: 0 }, { x: 20, y: 15 }, { x: 45, y: 30 }]);
+    expect(validate([stroke])).toEqual([stroke]);
+    expect(BRUSH_STYLES.highlighter.width).toBeGreaterThan(BRUSH_STYLES.pencil.width);
+    expect(toSvg([stroke])).toContain('stroke-width="6"');
+  });
+
+  it("limits stroke points and rejects malformed drawing data", () => {
+    const many = Array.from({ length: MAX_STROKE_POINTS + 100 }, (_, index) => ({ x: index, y: index / 2 }));
+    const stroke = createStroke(many, "#202020", "pencil")!;
+    expect(stroke.points).toHaveLength(MAX_STROKE_POINTS);
+    expect(validate([{ ...stroke, brush: "airbrush" }])).toBeNull();
+    expect(validate([{ ...stroke, points: [{ x: Number.POSITIVE_INFINITY, y: 0 }, { x: 1, y: 1 }] }])).toBeNull();
+    expect(createStroke([{ x: 4, y: 4 }], "#202020", "pencil")).toBeNull();
   });
 
   it("clamps negative placement and rejects non-finite coordinates", () => {
@@ -76,6 +100,8 @@ describe("board model", () => {
     expect(svg).toContain("<rect");
     expect(svg).toContain("<polygon");
     expect(svg).toContain("<line");
+    const drawing = createStroke([{ x: 20, y: 20 }, { x: 40, y: 35 }], "#6f94d4", "highlighter")!;
+    expect(toSvg([drawing])).toContain('stroke-opacity="0.32"');
     expect(svg).toContain("&lt;script&gt;");
     expect(svg).toContain("&amp;");
     expect(svg).toContain("&quot;quoted&quot;");
@@ -98,6 +124,33 @@ describe("Markdown renderer", () => {
     expect(html).toContain("<li>Second</li>");
     expect(renderMarkdown("[[Projects/Plan|Project plan]]")).toContain('href="vault:Projects/Plan"');
     expect(html).toContain("const x = 1 &lt; 2;");
+  });
+
+  it("renders tables, nested lists, task lists and Setext headings", () => {
+    const html = renderMarkdown([
+      "Title", "=====", "",
+      "| Name | Value |", "| :--- | ---: |", "| **Alpha** | 10 |", "",
+      "- Parent", "  - Child", "    - Grandchild", "",
+      "- [x] Done", "- [ ] Pending"
+    ].join("\n"));
+    expect(html).toContain("<h1>Title</h1>");
+    expect(html).toContain("<table>");
+    expect(html).toContain("<th");
+    expect(html).toContain("<strong>Alpha</strong>");
+    expect(html).toContain("<ul>");
+    expect(html).toContain("Grandchild");
+    expect(html).toContain('<input type="checkbox" disabled checked>');
+    expect(html).toContain('<input type="checkbox" disabled>');
+  });
+
+  it("supports inline code, underscore emphasis, strikethrough and safe images", () => {
+    const html = renderMarkdown("`const x = 1` __bold__ _italic_ ~~gone~~ ![diagram](https://example.com/image.png)");
+    expect(html).toContain("<code>const x = 1</code>");
+    expect(html).toContain("<strong>bold</strong>");
+    expect(html).toContain("<em>italic</em>");
+    expect(html).toContain("<del>gone</del>");
+    expect(html).toContain('<img src="https://example.com/image.png"');
+    expect(renderMarkdown("![bad](javascript:alert(1))")).not.toContain("<img");
   });
 
   it("escapes raw HTML and blocks dangerous link protocols", () => {

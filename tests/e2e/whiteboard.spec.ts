@@ -6,6 +6,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("renders the starter board and persists inline edits after reload", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toHaveCount(0);
   await expect(page.locator(".object")).toHaveCount(6);
   await expect(page.getByRole("heading", { name: "Инспектор" })).toBeVisible();
 
@@ -18,6 +19,46 @@ test("renders the starter board and persists inline edits after reload", async (
 
   await page.reload();
   await expect(page.locator(".object.note textarea").first()).toHaveValue("Проверка автосохранения");
+});
+
+test("draws with three brushes and nine colors, then autosaves the stroke", async ({ page }) => {
+  await page.getByRole("button", { name: "Рисование" }).click();
+  await expect(page.getByRole("button", { name: /^Кисть / })).toHaveCount(3);
+  await expect(page.getByRole("button", { name: /^Цвет #/ })).toHaveCount(9);
+  await page.getByRole("button", { name: "Кисть Маркер" }).click();
+  await page.getByRole("button", { name: "Цвет #e52d3d" }).click();
+
+  const board = page.locator(".board");
+  const bounds = await board.boundingBox();
+  if (!bounds) throw new Error("Canvas is not visible");
+
+  await page.mouse.move(bounds.x + 260, bounds.y + 220);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 310, bounds.y + 245, { steps: 6 });
+  await expect(page.locator(".drawing-preview path")).toHaveAttribute("d", /L /);
+  await expect(page.locator(".stroke-layer")).toHaveCount(0);
+  await page.mouse.move(bounds.x + 375, bounds.y + 285, { steps: 8 });
+  await page.mouse.up();
+
+  const stroke = page.locator(".stroke-layer");
+  await expect(stroke).toHaveCount(1);
+  await expect(stroke.locator("path")).toHaveAttribute("stroke", "#e52d3d");
+  await expect(stroke.locator("path")).toHaveAttribute("stroke-width", "6");
+  await expect(page.locator(".layers .stroke")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Экспорт JSON|Экспорт SVG/ })).toHaveCount(0);
+  await expect.poll(async () => page.evaluate(() => {
+    const items = JSON.parse(localStorage.getItem("fallmuz2.board.v1") ?? "[]");
+    return items.find((item: { type: string }) => item.type === "stroke")?.brush ?? null;
+  })).toBe("marker");
+
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".stroke-layer")).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+z");
+  await expect(page.locator(".stroke-layer")).toHaveCount(1);
+
+  await page.reload();
+  await expect(page.locator(".stroke-layer")).toHaveCount(1);
+  await expect(page.locator(".stroke-layer path")).toHaveAttribute("stroke", "#e52d3d");
 });
 
 test("adds a rectangle, edits its text and clamps inspector geometry", async ({ page }) => {
@@ -51,7 +92,7 @@ test("search filters visible objects and Ctrl+K focuses search", async ({ page }
   await expect(page.locator(".object")).toHaveAttribute("aria-label", "Прямоугольник: 01 / CONCEPT");
 });
 
-test("imports valid JSON and exports it as a download", async ({ page }) => {
+test("imports valid JSON into the board", async ({ page }) => {
   const imported = {
     version: 1,
     title: "Imported QA board",
@@ -72,11 +113,6 @@ test("imports valid JSON and exports it as a download", async ({ page }) => {
   await expect(page.locator(".object")).toHaveCount(1);
   await expect(page.locator(".object")).toHaveAttribute("aria-label", "Прямоугольник: Imported object");
 
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: /Экспорт JSON/ }).click()
-  ]);
-  expect(download.suggestedFilename()).toBe("fallmuz2-board.json");
 });
 
 test("shows the keyboard shortcuts dialog", async ({ page }) => {
@@ -86,9 +122,15 @@ test("shows the keyboard shortcuts dialog", async ({ page }) => {
 });
 
 
-test("opens the local Markdown vault workspace", async ({ page }) => {
-  await page.getByRole("button", { name: /Файлы/ }).click();
-  await expect(page.getByRole("heading", { name: "Файловое хранилище" })).toBeVisible();
+test("keeps recently opened navigation visible across workspace sections", async ({ page }) => {
+  await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ")).toBeVisible();
+  await page.getByRole("button", { name: "Библиотека" }).click();
+  await expect(page.getByRole("heading", { name: "Библиотека проектов" })).toBeVisible();
+  await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ")).toBeVisible();
+  await page.getByRole("button", { name: "Документы" }).click();
+  await expect(page.getByRole("heading", { name: "Документы", exact: true })).toBeVisible();
   await expect(page.getByText("Хранилище не выбрано")).toBeVisible();
   await expect(page.getByRole("button", { name: "Выбрать папку" })).toBeVisible();
+  await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toHaveCount(0);
 });

@@ -11,6 +11,59 @@ struct VaultEntry {
     path: String,
     is_dir: bool,
     is_markdown: bool,
+    extension: String,
+    kind: String,
+}
+
+fn extension_of(path: &Path) -> String {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn kind_for_extension(extension: &str) -> Option<&'static str> {
+    match extension {
+        "md" | "markdown" => Some("markdown"),
+        "txt" | "log" | "csv" | "json" | "yaml" | "yml" | "toml" | "xml" |
+        "html" | "htm" | "css" | "js" | "ts" | "jsx" | "tsx" | "rs" |
+        "py" | "c" | "cpp" | "h" | "hpp" | "sh" | "ini" | "conf" | "svg" => Some("text"),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" => Some("image"),
+        "pdf" => Some("pdf"),
+        _ => None,
+    }
+}
+
+fn is_editable_extension(extension: &str) -> bool {
+    matches!(kind_for_extension(extension), Some("markdown" | "text"))
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut output = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let a = chunk[0] as u32;
+        let b = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let c = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let value = (a << 16) | (b << 8) | c;
+        output.push(TABLE[((value >> 18) & 63) as usize] as char);
+        output.push(TABLE[((value >> 12) & 63) as usize] as char);
+        output.push(if chunk.len() > 1 { TABLE[((value >> 6) & 63) as usize] as char } else { '=' });
+        output.push(if chunk.len() > 2 { TABLE[(value & 63) as usize] as char } else { '=' });
+    }
+    output
+}
+
+fn asset_mime(extension: &str) -> Option<&'static str> {
+    match extension {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "bmp" => Some("image/bmp"),
+        "pdf" => Some("application/pdf"),
+        _ => None,
+    }
 }
 
 fn vault_root(root: &str) -> Result<PathBuf, String> {
@@ -36,7 +89,6 @@ fn existing_inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
     }
 
     // Reject symlinks in every path segment, not just at the final target.
-    // This keeps reads, writes, renames and deletes inside the selected vault.
     let mut candidate = root.to_path_buf();
     for component in rel.components() {
         let Component::Normal(segment) = component else {
@@ -115,9 +167,15 @@ fn vault_read_dir(root: String, relative_path: String) -> Result<Vec<VaultEntry>
         let name = item.file_name().to_string_lossy().to_string();
         let relative = if relative_path.is_empty() { name.clone() } else { format!("{relative_path}/{name}") };
         let is_dir = file_type.is_dir();
-        let is_markdown = !is_dir && item.path().extension().and_then(|v| v.to_str()).is_some_and(|v| v.eq_ignore_ascii_case("md"));
-        if is_dir || is_markdown {
-            entries.push(VaultEntry { name, path: relative, is_dir, is_markdown });
+        let extension = extension_of(&item.path());
+        let kind = if is_dir { None } else { kind_for_extension(&extension) };
+        if is_dir || kind.is_some() {
+            entries.push(VaultEntry {
+                name, path: relative, is_dir,
+                is_markdown: kind == Some("markdown"),
+                extension,
+                kind: kind.unwrap_or("folder").to_string(),
+            });
         }
     }
     entries.sort_by(|a,b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -128,52 +186,86 @@ fn vault_read_dir(root: String, relative_path: String) -> Result<Vec<VaultEntry>
 fn vault_read_file(root: String, relative_path: String) -> Result<String, String> {
     let root = vault_root(&root)?;
     let path = existing_inside(&root, &relative_path)?;
-    if path.extension().and_then(|v| v.to_str()).is_none_or(|v| !v.eq_ignore_ascii_case("md")) || !path.is_file() {
-        return Err("Only Markdown files can be opened".into());
+    if !is_editable_extension(&extension_of(&path)) || !path.is_file() {
+        return Err("This document format cannot be opened as text".into());
     }
     let metadata = fs::metadata(&path).map_err(|e| e.to_string())?;
     if metadata.len() > 5 * 1024 * 1024 {
-        return Err("Markdown file exceeds 5 MB".into());
+        return Err("Text document exceeds 5 MB".into());
     }
-    let content = fs::read_to_string(path).map_err(|e| format!("Cannot read Markdown file: {e}"))?;
+    let content = fs::read_to_string(path).map_err(|e| format!("Cannot read text document: {e}"))?;
     if content.len() > 5 * 1024 * 1024 {
-        return Err("Markdown file exceeds 5 MB".into());
+        return Err("Text document exceeds 5 MB".into());
     }
     Ok(content)
 }
 
 #[tauri::command]
 fn vault_write_file(root: String, relative_path: String, content: String) -> Result<(), String> {
-    if content.len() > 5 * 1024 * 1024 { return Err("Markdown file exceeds 5 MB".into()); }
+    if content.len() > 5 * 1024 * 1024 {
+        return Err("Text document exceeds 5 MB".into());
+    }
     let root = vault_root(&root)?;
     let (parent, name) = parent_inside(&root, &relative_path)?;
-    if !name.to_lowercase().ends_with(".md") { return Err("Only .md files can be saved".into()); }
-    let target = parent.join(name);
+    if !is_editable_extension(&extension_of(Path::new(&name))) {
+        return Err("This document format cannot be edited as text".into());
+    }
+    let target = parent.join(&name);
     if let Ok(metadata) = fs::symlink_metadata(&target) {
         if metadata.file_type().is_symlink() || !metadata.is_file() {
-            return Err("Invalid Markdown target".into());
+            return Err("Invalid document target".into());
         }
         let actual = fs::canonicalize(&target).map_err(|e| e.to_string())?;
-        if !actual.starts_with(&root) { return Err("Path is outside the selected vault".into()); }
+        if !actual.starts_with(&root) {
+            return Err("Path is outside the selected vault".into());
+        }
     }
-    fs::write(target, content).map_err(|e| format!("Cannot save Markdown file: {e}"))
+    fs::write(target, content).map_err(|e| format!("Cannot save text document: {e}"))
+}
+
+#[tauri::command]
+fn vault_read_asset(root: String, relative_path: String) -> Result<String, String> {
+    const MAX_ASSET_BYTES: u64 = 20 * 1024 * 1024;
+    let root = vault_root(&root)?;
+    let path = existing_inside(&root, &relative_path)?;
+    let extension = extension_of(&path);
+    let mime = asset_mime(&extension).ok_or("Only PDF and image previews are supported")?;
+    let metadata = fs::metadata(&path).map_err(|e| e.to_string())?;
+    if !metadata.is_file() || metadata.len() > MAX_ASSET_BYTES {
+        return Err("Preview file exceeds the 20 MB limit".into());
+    }
+    let bytes = fs::read(path).map_err(|e| format!("Cannot read preview file: {e}"))?;
+    Ok(format!("data:{mime};base64,{}", encode_base64(&bytes)))
 }
 
 #[tauri::command]
 fn vault_create_entry(root: String, parent_path: String, name: String, entry_type: String) -> Result<String, String> {
     let root = vault_root(&root)?;
     validate_entry_name(&name)?;
-    let parent = if parent_path.is_empty() { root.clone() } else {
+    let parent = if parent_path.is_empty() {
+        root.clone()
+    } else {
         let p = existing_inside(&root, &parent_path)?;
-        if !p.is_dir() || !p.starts_with(&root) { return Err("Invalid parent folder".into()); }
+        if !p.is_dir() || !p.starts_with(&root) {
+            return Err("Invalid parent folder".into());
+        }
         p
     };
-    let safe_name = if entry_type == "file" && !name.to_lowercase().ends_with(".md") { format!("{name}.md") } else { name };
+    let safe_name = if entry_type == "file" && !name.contains('.') { format!("{name}.md") } else { name };
+    if entry_type == "file" && !is_editable_extension(&extension_of(Path::new(&safe_name))) {
+        return Err("Unsupported document format".into());
+    }
     let target = parent.join(&safe_name);
-    if fs::symlink_metadata(&target).is_ok() { return Err("An item with this name already exists".into()); }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("An item with this name already exists".into());
+    }
     match entry_type.as_str() {
         "folder" => fs::create_dir(&target).map_err(|e| e.to_string())?,
-        "file" => fs::write(&target, "# New note\n\n").map_err(|e| e.to_string())?,
+        "file" => {
+            let extension = extension_of(Path::new(&safe_name));
+            let initial = if extension == "md" || extension == "markdown" { "# New note\n\n" } else { "" };
+            fs::write(&target, initial).map_err(|e| e.to_string())?;
+        }
         _ => return Err("Unknown entry type".into()),
     }
     let rel = target.strip_prefix(&root).map_err(|e| e.to_string())?;
@@ -183,14 +275,25 @@ fn vault_create_entry(root: String, parent_path: String, name: String, entry_typ
 #[tauri::command]
 fn vault_rename_entry(root: String, relative_path: String, new_name: String) -> Result<String, String> {
     let root = vault_root(&root)?;
-    validate_entry_name(&new_name)?;
     let source = existing_inside(&root, &relative_path)?;
-    let original_name = source.file_name().and_then(|v| v.to_str()).unwrap_or("");
-    let final_name = if source.is_file() && original_name.to_lowercase().ends_with(".md") && !new_name.to_lowercase().ends_with(".md") {
-        format!("{new_name}.md")
-    } else { new_name };
+    let original_extension = extension_of(&source);
+    let final_name = if source.is_file() && !new_name.contains('.') && !original_extension.is_empty() {
+        format!("{new_name}.{original_extension}")
+    } else {
+        new_name
+    };
+    validate_entry_name(&final_name)?;
+    let final_extension = extension_of(Path::new(&final_name));
+    if source.is_file() && kind_for_extension(&final_extension).is_none() {
+        return Err("Unsupported document format".into());
+    }
+    if source.is_file() && kind_for_extension(&final_extension) != kind_for_extension(&original_extension) {
+        return Err("A rename must keep the same document format category".into());
+    }
     let target = source.parent().ok_or("Cannot rename vault root")?.join(final_name);
-    if fs::symlink_metadata(&target).is_ok() { return Err("An item with this name already exists".into()); }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("An item with this name already exists".into());
+    }
     fs::rename(&source, &target).map_err(|e| e.to_string())?;
     Ok(target.strip_prefix(&root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/"))
 }
@@ -241,7 +344,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            vault_read_dir, vault_read_file, vault_write_file,
+            vault_read_dir, vault_read_file, vault_read_asset, vault_write_file,
             vault_create_entry, vault_rename_entry, vault_move_entry, vault_delete_entry
         ])
         .run(tauri::generate_context!())
