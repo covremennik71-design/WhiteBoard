@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
   server: {
-    port: 1420,
+    port: 3000,
     strictPort: true,
     watch: {
       // Rust and C++ build outputs change rapidly and can contain locked executables on Windows.
