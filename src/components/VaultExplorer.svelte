@@ -1,5 +1,5 @@
 <script lang="ts">
- import {onMount} from "svelte";
+ import {onMount,onDestroy} from "svelte";
  import {invoke} from "@tauri-apps/api/core";
  import {open} from "@tauri-apps/plugin-dialog";
  import {renderMarkdown} from "../lib/markdown";
@@ -19,6 +19,7 @@
  let children=$state<Record<string,Entry[]>>({});
  let expanded=$state<Set<string>>(new Set());
  let selectedPath=$state("");
+ let selectedFolderPath=$state("");
  let selectedKind=$state<DocKind>("markdown");
  let selectedExtension=$state("md");
  let tabs=$state<OpenTab[]>([]);
@@ -88,7 +89,6 @@
    expanded=new Set([...expanded,entry.path]);selectedFolderPath=entry.path;
   }catch(e){error=String(e);}
  }
- let selectedFolderPath=$state("");
  async function saveCurrent():Promise<boolean>{
   if(!selectedPath||!dirty)return true;
   try{
@@ -199,6 +199,7 @@
   window.addEventListener("keydown",keys);
   return()=>{window.removeEventListener("keydown",keys);if(poll)clearInterval(poll);};
  });
+ onDestroy(()=>{if(dirty)void saveCurrent();});
  $effect(()=>{
   const path=selectedPath,value=content;
   if(!path||(selectedKind!=="markdown"&&selectedKind!=="text")||value===savedContent)return;
