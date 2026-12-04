@@ -67,6 +67,7 @@
 
  async function chooseRoot(){
   if(!(await saveBeforeSwitch()))return;
+  navigationVersion++;
   if(!isTauri){error="Выбор папки доступен в настольной версии fallmuz2.";return;}
   try{
    const picked=await open({directory:true,multiple:false,title:"Выберите корневую папку хранилища"});
@@ -196,6 +197,7 @@
 
  async function createEntry(type:"file"|"folder"){
   if(!(await saveBeforeSwitch()))return;
+  navigationVersion++;
   const name=prompt(type==="file"?"Имя новой заметки (без .md можно)":"Имя новой папки");
   if(!name)return;
   const parent=selectedFolderPath||(selectedPath.includes("/")?selectedPath.slice(0,selectedPath.lastIndexOf("/")):"");
@@ -212,6 +214,7 @@
   if(!name||name===current)return;
   const selectedIsInside=selectedPath===path||selectedPath.startsWith(path+"/");
   if(selectedIsInside&&!(await saveBeforeSwitch()))return;
+  navigationVersion++;
   try{
    const next=await invoke<string>("vault_rename_entry",{root,relativePath:path,newName:name});
    // Renaming a directory also changes every open descendant path.
@@ -236,6 +239,7 @@
   const selectedIsInside=selectedPath===path||selectedPath.startsWith(path+"/");
   const folderIsInside=selectedFolderPath===path||selectedFolderPath.startsWith(path+"/");
   if(selectedIsInside&&!(await saveBeforeSwitch()))return;
+  navigationVersion++;
   try{
    const next=await invoke<string>("vault_move_entry",{root,relativePath:path,destinationPath:destination});
    if(selectedIsInside){
@@ -251,6 +255,9 @@
 
  async function deleteEntry(path:string,isFolder=false){
   if(!path||!confirm(isFolder?"Удалить папку и всё её содержимое?":"Удалить выбранный Markdown-файл?"))return;
+  const selectedIsInside=selectedPath===path||selectedPath.startsWith(path+"/");
+  if(selectedIsInside&&!(await saveBeforeSwitch()))return;
+  navigationVersion++;
   try{
    await invoke("vault_delete_entry",{root,relativePath:path});
    if(selectedPath===path||selectedPath.startsWith(path+"/")){selectedPath="";content="";savedContent="";}
@@ -291,7 +298,7 @@
    {#if !root}
     <div class="vault-empty"><span>⌁</span><strong>Хранилище не выбрано</strong><p>Выберите корневую папку. Файлы останутся обычными файлами на диске.</p><button onclick={chooseRoot}>Выбрать папку</button></div>
    {:else}
-    <div class="vault-root"><b>⌂</b><span title={root}>{root.split(/[\\/]/).filter(Boolean).pop()??root}</span><button title="Изменить корневую папку" onclick={chooseRoot}>⚙</button></div>
+    <div class="vault-root"><b>⌂</b><span title={root}>{root.split(/[\\/]/).filter(Boolean).pop()??root}</span><button title="Изменить корневую папку" disabled={busy} onclick={chooseRoot}>⚙</button></div>
     <div class="vault-tree">
      {#each rows as entry}
       <div class="vault-row" style={"--depth:"+entry.depth}>
