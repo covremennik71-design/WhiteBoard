@@ -30,6 +30,8 @@
  let busy=$state(false);
  let error=$state("");
  let savedAt=$state("");
+ let saving=$state(false);
+ let writeQueue:Promise<void>=Promise.resolve();
  let poll:ReturnType<typeof setInterval>|undefined;
  let handledRequestToken=0;
  const isTauri=typeof window!=="undefined" && "__TAURI_INTERNALS__" in window;
@@ -90,11 +92,20 @@
   }catch(e){error=String(e);}
  }
  async function saveCurrent():Promise<boolean>{
-  if(!selectedPath||!dirty)return true;
-  try{
-   await invoke("vault_write_file",{root,relativePath:selectedPath,content});
-   savedContent=content;savedAt=new Date().toLocaleTimeString("ru-RU");error="";return true;
-  }catch(e){error=String(e);return false;}
+  const path=selectedPath;
+  const snapshot=content;
+  if(!path||snapshot===savedContent)return true;
+  const operation=writeQueue.then(async()=>{
+   saving=true;
+   try{
+    await invoke("vault_write_file",{root,relativePath:path,content:snapshot});
+    if(selectedPath===path)savedContent=snapshot;
+    savedAt=new Date().toLocaleTimeString("ru-RU");error="";return true;
+   }catch(e){if(selectedPath===path)error=String(e);return false;}
+   finally{saving=false;}
+  });
+  writeQueue=operation.then(()=>undefined,()=>undefined);
+  return operation;
  }
  async function openPath(path:string):Promise<boolean>{
   if(!path||!root)return false;
@@ -196,14 +207,18 @@
   if(root)void refresh();
   poll=setInterval(()=>{if(root&&!busy)void refresh();},7000);
   const keys=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();void saveCurrent();}};
+  const saveOnBlur=()=>{if(dirty)void saveCurrent();};
+  const saveOnHide=()=>{if(document.visibilityState==="hidden"&&dirty)void saveCurrent();};
   window.addEventListener("keydown",keys);
-  return()=>{window.removeEventListener("keydown",keys);if(poll)clearInterval(poll);};
+  window.addEventListener("blur",saveOnBlur);
+  document.addEventListener("visibilitychange",saveOnHide);
+  return()=>{window.removeEventListener("keydown",keys);window.removeEventListener("blur",saveOnBlur);document.removeEventListener("visibilitychange",saveOnHide);if(poll)clearInterval(poll);};
  });
  onDestroy(()=>{if(dirty)void saveCurrent();});
  $effect(()=>{
   const path=selectedPath,value=content;
   if(!path||(selectedKind!=="markdown"&&selectedKind!=="text")||value===savedContent)return;
-  const id=setTimeout(()=>{void saveCurrent();},700);
+  const id=setTimeout(()=>{void saveCurrent();},350);
   return()=>clearTimeout(id);
  });
 </script>
@@ -261,7 +276,7 @@
     <div class="document-head"><div><small>{selectedKind==="markdown"?"MARKDOWN DOCUMENT":selectedKind==="image"?"IMAGE PREVIEW":selectedKind==="pdf"?"PDF DOCUMENT":"TEXT DOCUMENT"}</small><strong>{selectedPath}</strong><span>{dirty?"Есть несохранённые изменения":savedAt?"Сохранено "+savedAt:"Сохранено"}</span></div>
      <div class="document-actions">
       {#if selectedKind==="markdown"}<button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button>{:else if selectedKind==="text"}<span class="format-label">{selectedExtension.toUpperCase()} / TEXT</span>{/if}
-      {#if selectedKind==="markdown"||selectedKind==="text"}<button class="save-md" onclick={saveCurrent} disabled={!dirty}>Сохранить</button>{/if}
+      {#if selectedKind==="markdown"||selectedKind==="text"}<span class="autosave-state">{saving?"Сохраняю…":dirty?"Автосохранение…":savedAt?"Сохранено "+savedAt:"Автосохранение включено"}</span>{/if}
       <button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button>
      </div>
     </div>
@@ -272,7 +287,7 @@
     {:else if selectedKind==="markdown"&&mode==="preview"}
      <div class="markdown-preview" role="application" aria-label="Предпросмотр Markdown" tabindex="0" onclick={handlePreviewClick} onkeydown={()=>{}}>{@html preview}</div>
     {:else}
-     <textarea class="markdown-source" aria-label="Редактор документа" bind:value={content} spellcheck={false}></textarea>
+     <textarea class="markdown-source" aria-label="Редактор документа" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
     {/if}
    {:else}
     <div class="vault-welcome"><div>DOC</div><h2>Документы в одном пространстве.</h2><p>Откройте заметку, текстовый файл, код, PDF или изображение в новой вкладке. Открытые вкладки останутся в быстром доступе, пока приложение работает.</p>{#if root}<button onclick={()=>createEntry("file")}>＋ Создать документ</button>{/if}</div>
