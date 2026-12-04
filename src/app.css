@@ -52,3 +52,15 @@
 .right-bottom{display:flex;flex-direction:column;gap:7px}
 .right-bottom button{width:100%}
 @media(max-width:850px){.nav{width:42px;justify-content:center;padding:0;font-size:0}.nav b{font-size:17px}.library-head{padding-top:28px}.project-grid{grid-template-columns:repeat(auto-fill,minmax(155px,1fr))}}
+
+.vault-screen{height:100%;min-height:0;display:flex;flex-direction:column}
+.vault-screen[hidden]{display:none!important}
+.recent-block{display:flex;flex-direction:column;gap:2px;min-height:0;max-height:255px;overflow:auto;padding:0 0 9px}
+.recent-block .cap{margin-bottom:7px;padding:0 8px}
+.recent-item{width:100%;min-height:37px;display:flex;align-items:center;gap:8px;padding:4px 7px;border:0;background:transparent;text-align:left;color:#77746d}
+.recent-item:hover{background:#fff3f3;color:#bd1e2d}
+.recent-item>i{width:27px;height:27px;flex:0 0 27px;display:grid;place-items:center;background:#f6f4f0;color:#b75a62;font:7px var(--mono);font-style:normal;overflow:hidden}
+.recent-item>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px}
+.recent-item small{display:block;margin-top:3px;color:#b5b1a9;font:7px var(--mono);letter-spacing:.04em}
+.recent-empty{padding:2px 9px 10px;color:#b5b1a9;font-size:8px;line-height:1.5}
+@media(max-width:850px){.recent-block{display:none}}
