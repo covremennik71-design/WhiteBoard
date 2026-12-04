@@ -92,7 +92,7 @@ test("keeps recently opened navigation visible across workspace sections", async
   await expect(page.getByRole("heading", { name: "Библиотека проектов" })).toBeVisible();
   await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ")).toBeVisible();
   await page.getByRole("button", { name: "Документы" }).click();
-  await expect(page.getByRole("heading", { name: "Документы" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Документы", exact: true })).toBeVisible();
   await expect(page.getByText("Хранилище не выбрано")).toBeVisible();
   await expect(page.getByRole("button", { name: "Выбрать папку" })).toBeVisible();
   await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ")).toBeVisible();
