@@ -6,6 +6,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("renders the starter board and persists inline edits after reload", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toHaveCount(0);
   await expect(page.locator(".object")).toHaveCount(6);
   await expect(page.getByRole("heading", { name: "Инспектор" })).toBeVisible();
 
@@ -18,6 +19,35 @@ test("renders the starter board and persists inline edits after reload", async (
 
   await page.reload();
   await expect(page.locator(".object.note textarea").first()).toHaveValue("Проверка автосохранения");
+});
+
+test("draws with three brushes and nine colors, then autosaves the stroke", async ({ page }) => {
+  await page.getByRole("button", { name: "Рисование" }).click();
+  await page.getByRole("button", { name: "Кисть Маркер" }).click();
+  await page.getByRole("button", { name: "Цвет #e52d3d" }).click();
+
+  const board = page.locator(".board");
+  const bounds = await board.boundingBox();
+  if (!bounds) throw new Error("Canvas is not visible");
+
+  await page.mouse.move(bounds.x + 260, bounds.y + 220);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 310, bounds.y + 245, { steps: 6 });
+  await page.mouse.move(bounds.x + 375, bounds.y + 285, { steps: 8 });
+  await page.mouse.up();
+
+  const stroke = page.locator(".object.stroke");
+  await expect(stroke).toHaveCount(1);
+  await expect(stroke.locator("path")).toHaveAttribute("stroke", "#e52d3d");
+  await expect(stroke.locator("path")).toHaveAttribute("stroke-width", "6");
+  await expect.poll(async () => page.evaluate(() => {
+    const items = JSON.parse(localStorage.getItem("fallmuz2.board.v1") ?? "[]");
+    return items.find((item: { type: string }) => item.type === "stroke")?.brush ?? null;
+  })).toBe("marker");
+
+  await page.reload();
+  await expect(page.locator(".object.stroke")).toHaveCount(1);
+  await expect(page.locator(".object.stroke path")).toHaveAttribute("stroke", "#e52d3d");
 });
 
 test("adds a rectangle, edits its text and clamps inspector geometry", async ({ page }) => {
