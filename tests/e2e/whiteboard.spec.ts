@@ -115,6 +115,50 @@ test("imports valid JSON into the board", async ({ page }) => {
 
 });
 
+test("resolves physical shortcuts when the active layout produces different characters", async ({ page }) => {
+  await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "л", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true
+    }));
+  });
+  await expect(page.getByRole("textbox", { name: "Найти на доске" })).toBeFocused();
+
+  await page.getByRole("textbox", { name: "Найти на доске" }).press("Escape");
+  await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "и", code: "KeyB", bubbles: true, cancelable: true
+    }));
+  });
+  await expect(page.getByRole("button", { name: "Рисование" })).toHaveClass(/chosen/);
+});
+
+test("maps Mouse 5 and Mouse 6 side buttons to undo and redo", async ({ page }) => {
+  await page.getByRole("button", { name: "Прямоугольник" }).click();
+  await page.locator(".board").click({ position: { x: 760, y: 590 } });
+  await expect(page.locator(".object")).toHaveCount(7);
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new PointerEvent("pointerdown", {
+      pointerType: "mouse", button: 3, bubbles: true, cancelable: true
+    }));
+  });
+  await expect(page.locator(".object")).toHaveCount(6);
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new PointerEvent("pointerdown", {
+      pointerType: "mouse", button: 4, bubbles: true, cancelable: true
+    }));
+  });
+  await expect(page.locator(".object")).toHaveCount(7);
+
+  const prevented = await page.evaluate(() => {
+    const event = new MouseEvent("auxclick", { button: 3, bubbles: true, cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+});
+
 test("shows the keyboard shortcuts dialog", async ({ page }) => {
   await page.getByRole("button", { name: "Горячие клавиши" }).click();
   await expect(page.getByRole("dialog", { name: "Горячие клавиши" })).toBeVisible();
