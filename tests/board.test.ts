@@ -73,6 +73,10 @@ describe("board model", () => {
     expect(image.type).toBe("image");expect(image.width).toBeLessThanOrEqual(560);expect(image.height).toBeLessThanOrEqual(420);
     expect(validate([image])).toEqual([image]);expect(toSvg([image])).toContain('<image x="');
     expect(validate([{...image,imageData:"javascript:alert(1)"}])).toBeNull();
+    const stored=createImageItem("asset-image_01",40,30,320,200,"stored.png");
+    expect(stored.imageId).toBe("asset-image_01");
+    expect(validate([stored])).toEqual([stored]);
+    expect(JSON.stringify(stored)).not.toContain("data:image");
   });
 
   it("clamps negative placement and rejects non-finite coordinates", () => {

@@ -3,6 +3,7 @@
  import VaultExplorer from "./components/VaultExplorer.svelte";
  import {WIDTH,HEIGHT,COLORS,MAX_ITEMS,MAX_STROKE_POINTS,BRUSH_STYLES,MAX_IMAGE_DATA_LENGTH,createItem,createImageItem,createStroke,eraseStrokes,createId,starter,validate,type BrushKind,type StrokePoint,type Item,type Kind} from "./lib/board";
  import {keyboardAction,mouseButtonAction} from "./lib/shortcuts";
+ import {loadImageAsset,saveImageAsset} from "./lib/image-store";
  type Tool="select"|"draw"|"erase"|Exclude<Kind,"stroke"|"image">;
  type Project={id:string;title:string;items:Item[];updatedAt:number};
  type RecentEntry={kind:"project"|"document";id:string;title:string;path?:string;subtitle?:string};
@@ -29,7 +30,7 @@
  const storedActive=readStorage("active-project");
  const initialProject=initialProjects.find(p=>p.id===storedActive)??initialProjects[0];
  const recentKey=storageKey("recent-opened.v1");
- const MAX_CANVAS_IMAGES=4,MAX_IMAGE_FILE_BYTES=20*1024*1024;
+ const MAX_CANVAS_IMAGES=4,MAX_IMAGE_FILE_BYTES=20*1024*1024,MAX_CANVAS_IMAGE_BYTES=8*1024*1024;
  function loadRecent():RecentEntry[]{try{const raw=readStorage("recent-opened.v1");const parsed=raw?JSON.parse(raw):[];return Array.isArray(parsed)?parsed.filter((v:any)=>v&&["project","document"].includes(v.kind)&&typeof v.id==="string"&&typeof v.title==="string").slice(0,8):[];}catch{return [];}}
  let recentEntries=$state<RecentEntry[]>(loadRecent());
  let vaultOpenRequest=$state<OpenRequest|null>(null);
@@ -54,6 +55,9 @@
  let board=$state<HTMLDivElement>();
  let fileInput=$state<HTMLInputElement>();
  let imageInput=$state<HTMLInputElement>();
+ let imageSources=$state<Record<string,string>>({});
+ const imageSourcePromises=new Map<string,Promise<string|null>>();
+ const legacyImageMigrations=new Set<string>();
  let searchInput=$state<HTMLInputElement>();
  let pointer:{mode:"drag"|"resize";id:string;px:number;py:number;x:number;y:number;width:number;height:number;before:Item[];changed:boolean}|null=null;
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -68,6 +72,37 @@
    projects=nextProjects;
    try{localStorage.setItem(projectsKey,JSON.stringify(nextProjects));localStorage.setItem(activeKey,currentId);localStorage.setItem(key,serializedItems);localStorage.setItem(storageKey("title"),currentTitle);saved="Сохранено локально";}catch{saved="Ошибка сохранения";}
   });
+ });
+ $effect(()=>{
+  const imageItems=items.filter(item=>item.type==="image");
+  for(const image of imageItems){
+   if(image.imageId){
+    if(imageSources[image.id])continue;
+    let sourcePromise=imageSourcePromises.get(image.imageId);
+    if(!sourcePromise){
+     sourcePromise=loadImageAsset(image.imageId).then(blob=>blob?URL.createObjectURL(blob):null).catch(error=>{
+      imageSourcePromises.delete(image.imageId!);
+      throw error;
+     });
+     imageSourcePromises.set(image.imageId,sourcePromise);
+    }
+    void sourcePromise.then(source=>{
+     if(source&&items.some(item=>item.id===image.id)&&!imageSources[image.id])imageSources={...imageSources,[image.id]:source};
+    }).catch(error=>notify(error instanceof Error?error.message:"Не удалось восстановить изображение"));
+   }else if(image.imageData&&!legacyImageMigrations.has(image.id)){
+    legacyImageMigrations.add(image.id);
+    void (async()=>{
+     const response=await fetch(image.imageData!);
+     if(!response.ok)throw new Error("Не удалось перенести старое изображение");
+     const blob=await response.blob();
+     const imageId=await saveImageAsset(blob);
+     const source=URL.createObjectURL(blob);
+     imageSourcePromises.set(imageId,Promise.resolve(source));
+     items=items.map(entry=>entry.id===image.id?{...entry,imageId,imageData:undefined}:entry);
+     imageSources={...imageSources,[image.id]:source};
+    })().catch(error=>notify(error instanceof Error?error.message:"Не удалось перенести старое изображение"));
+   }
+  }
  });
  onMount(()=>{
   const isEditingTarget=(target:EventTarget|null)=>target instanceof HTMLElement&&(["INPUT","TEXTAREA"].includes(target.tagName)||target.isContentEditable);
@@ -132,21 +167,30 @@
   if(!file.type.startsWith("image/")){notify("Можно добавить только изображение");return;}
   if(file.size>MAX_IMAGE_FILE_BYTES){notify("Изображение слишком большое: максимум 20 МБ");return;}
   if(items.filter(item=>item.type==="image").length>=MAX_CANVAS_IMAGES){notify("На одном холсте можно разместить до четырёх изображений");return;}
+  if(items.length>=MAX_ITEMS){notify("Достигнут лимит объектов на доске");return;}
   let bitmap:ImageBitmap|undefined;
   try{
-   bitmap=await createImageBitmap(file);const w=bitmap.width,h=bitmap.height,fit=Math.min(480/w,360/h);
-   let scale=Math.min(1,1400/w,1100/h),dataUrl="";
-   for(const quality of [.82,.74,.66,.58]){
-    const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+   bitmap=await createImageBitmap(file);
+   const w=bitmap.width,h=bitmap.height,fit=Math.min(480/w,360/h);
+   let scale=Math.min(1,1400/w,1100/h),imageBlob:Blob|null=null;
+   for(let attempt=0;attempt<8;attempt++){
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
     const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Не удалось подготовить изображение");
-    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);dataUrl=canvas.toDataURL("image/webp",quality);
-    if(dataUrl.length<=MAX_IMAGE_DATA_LENGTH)break;scale*=.78;
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    imageBlob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/webp",[.82,.74,.66,.58][Math.min(attempt,3)]));
+    if(!imageBlob)throw new Error("Браузер не смог обработать изображение");
+    if(imageBlob.size<=MAX_CANVAS_IMAGE_BYTES)break;
+    scale*=.78;
    }
    bitmap.close();bitmap=undefined;
-   if(!dataUrl.startsWith("data:image/")||dataUrl.length>MAX_IMAGE_DATA_LENGTH)throw new Error("Не удалось сжать изображение до допустимого размера");
+   if(!imageBlob||imageBlob.size>MAX_CANVAS_IMAGE_BYTES)throw new Error("Не удалось сжать изображение до допустимого размера");
+   const imageId=await saveImageAsset(imageBlob);
    const width=w*fit,height=h*fit;
-   const image=createImageItem(dataUrl,position?.x??Math.max(0,(WIDTH-width)/2),position?.y??Math.max(0,(HEIGHT-height)/2),width,height,file.name);
-   if(items.length>=MAX_ITEMS){notify("Достигнут лимит объектов на доске");return;}
+   const image=createImageItem(imageId,position?.x??Math.max(0,(WIDTH-width)/2),position?.y??Math.max(0,(HEIGHT-height)/2),width,height,file.name);
+   const source=URL.createObjectURL(imageBlob);
+   imageSourcePromises.set(imageId,Promise.resolve(source));
+   imageSources={...imageSources,[image.id]:source};
    rememberUndo();items=[...items,image];selectedId=image.id;tool="select";notify("Изображение добавлено на холст");
   }catch(error){bitmap?.close();notify(error instanceof Error?error.message:"Не удалось открыть изображение");}
  }
@@ -177,7 +221,7 @@
      {#each shown.filter(item=>item.type!=="stroke") as item,n}
       <div class={"object "+item.type+(selectedId===item.id?" selected":"")} class:red={item.color==="#e52d3d"} style={"left:"+item.x+"px;top:"+item.y+"px;width:"+item.width+"px;height:"+item.height+"px;--tone:"+item.color} role="group" aria-label={kind(item.type)+": "+item.content} onpointerdown={e=>startPointer(e,item,"drag")} onpointermove={move} onpointerup={stop} onpointercancel={stop}>
        {#if item.type==="note"}<div class="meta"><i></i>NOTE / {(n+1).toString().padStart(2,"0")}<button class="note-menu-trigger" aria-label="Меню заметки" title="Настройки заметки" onclick={e=>{e.stopPropagation();noteMenuId=noteMenuId===item.id?null:item.id;}}>•••</button></div><textarea value={item.content} oninput={e=>editContent(item.id,e.currentTarget.value)} class="edit note-edit" aria-label="Текст заметки" onpointerdown={e=>{e.stopPropagation();selectedId=item.id;}} onwheel={e=>e.stopPropagation()}></textarea>{#if noteMenuId===item.id}<div class="note-menu" role="menu"><button role="menuitem" onclick={()=>{selectedId=item.id;noteMenuId=null;notify("Настройки заметки открыты в инспекторе");}}>Настройки заметки</button><button role="menuitem" onclick={()=>{const copy={...item,id:createId(),x:Math.min(WIDTH-item.width,item.x+22),y:Math.min(HEIGHT-item.height,item.y+22)};rememberUndo();items=[...items,copy];selectedId=copy.id;noteMenuId=null;}}>Дублировать</button><button role="menuitem" onclick={()=>{selectedId=item.id;remove();noteMenuId=null;}}>Удалить заметку</button></div>{/if}
-       {:else if item.type==="image"}<img class="canvas-image" src={item.imageData} alt={item.content||"Изображение на холсте"} draggable="false"/>
+       {:else if item.type==="image"}<img class="canvas-image" src={imageSources[item.id]??item.imageData??""} alt={item.content||"Изображение на холсте"} draggable="false"/>
        {:else if item.type==="text"}<textarea value={item.content} oninput={e=>editContent(item.id,e.currentTarget.value)} class="edit text-edit" aria-label="Заголовок" onpointerdown={e=>{e.stopPropagation();selectedId=item.id;}}></textarea>
        {:else if item.type==="line"}<div class="line-inner"></div>
        {:else}<div class="meta">0{n+1} / {item.type==="para"?"FORM":"BLOCK"}</div><textarea value={item.content} oninput={e=>editContent(item.id,e.currentTarget.value)} class="edit shape-edit" aria-label="Текст фигуры" onpointerdown={e=>{e.stopPropagation();selectedId=item.id;}}></textarea>{/if}

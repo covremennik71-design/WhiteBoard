@@ -93,6 +93,17 @@ test("adds an image using the toolbar file picker", async ({ page }) => {
   const image = page.locator(".object.image");
   await expect(image).toHaveCount(1, { timeout: 5000 });
   await expect(image.locator("img")).toHaveAttribute("alt", "photo.png");
+  await expect.poll(async () => page.evaluate(() => {
+    const projects = JSON.parse(localStorage.getItem("whiteboardmbc.projects.v1") ?? "[]");
+    const stored = projects.flatMap((project: { items: unknown[] }) => project.items)
+      .find((item: { type: string }) => item.type === "image") as { imageId?: string; imageData?: string } | undefined;
+    return Boolean(stored?.imageId) && stored?.imageData === undefined;
+  })).toBe(true);
+  await page.reload();
+  const restored = page.locator(".object.image");
+  await expect(restored).toHaveCount(1, { timeout: 5000 });
+  await expect.poll(async () => restored.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
 });
 
 test("resizes a canvas image while preserving its aspect ratio", async ({ page }) => {

@@ -27,6 +27,7 @@ export interface Item {
   brush?: BrushKind;
   strokeWidth?: number;
   points?: StrokePoint[];
+  imageId?: string;
   imageData?: string;
 }
 
@@ -90,11 +91,19 @@ export function createStroke(points: StrokePoint[], color: string, brush: BrushK
   };
 }
 
-export function createImageItem(imageData: string, x: number, y: number, width: number, height: number, name = "Изображение"): Item {
-  if (!/^data:image\/(?:png|jpeg|webp|gif|bmp);base64,[a-z0-9+/=]+$/i.test(imageData) || imageData.length > MAX_IMAGE_DATA_LENGTH) throw new TypeError("Image data is invalid or exceeds the storage limit.");
+export function createImageItem(source: string, x: number, y: number, width: number, height: number, name = "Изображение"): Item {
+  const isEmbeddedData = /^data:image\/(?:png|jpeg|webp|gif|bmp);base64,[a-z0-9+/=]+$/i.test(source)
+    && source.length <= MAX_IMAGE_DATA_LENGTH;
+  const isAssetId = /^[a-z0-9_-]{1,128}$/i.test(source);
+  if (!isEmbeddedData && !isAssetId) throw new TypeError("Image reference is invalid.");
   if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new RangeError("Image geometry must be finite and positive.");
   const factor = Math.min(1, 560 / width, 420 / height), safeWidth = width * factor, safeHeight = height * factor;
-  return { id: createId(), type: "image", x: clamp(x, 0, WIDTH - safeWidth), y: clamp(y, 0, HEIGHT - safeHeight), width: safeWidth, height: safeHeight, content: name.slice(0, 240), color: "#ffffff", imageData };
+  return {
+    id: createId(), type: "image",
+    x: clamp(x, 0, WIDTH - safeWidth), y: clamp(y, 0, HEIGHT - safeHeight),
+    width: safeWidth, height: safeHeight, content: name.slice(0, 240), color: "#ffffff",
+    ...(isEmbeddedData ? { imageData: source } : { imageId: source })
+  };
 }
 
 function distanceToSegment(point: StrokePoint, start: StrokePoint, end: StrokePoint): number {
@@ -171,7 +180,11 @@ export function validate(value: unknown): Item[] | null {
       return null;
     }
 
-    if (item.type === "image" && (typeof item.imageData !== "string" || item.imageData.length > MAX_IMAGE_DATA_LENGTH || !/^data:image\/(?:png|jpeg|webp|gif|bmp);base64,[a-z0-9+/=]+$/i.test(item.imageData))) return null;
+    if (item.type === "image") {
+      const validData = typeof item.imageData === "string" && item.imageData.length <= MAX_IMAGE_DATA_LENGTH && /^data:image\/(?:png|jpeg|webp|gif|bmp);base64,[a-z0-9+/=]+$/i.test(item.imageData);
+      const validId = typeof item.imageId === "string" && /^[a-z0-9_-]{1,128}$/i.test(item.imageId);
+      if (!validData && !validId) return null;
+    }
 
     if (item.type === "stroke") {
       if (item.strokeWidth !== undefined && (typeof item.strokeWidth !== "number" || !Number.isFinite(item.strokeWidth))) return null;
@@ -208,7 +221,7 @@ export function validate(value: unknown): Item[] | null {
         points: (item.points as StrokePoint[]).map((point) => ({ x: point.x, y: point.y })),
         ...(typeof item.strokeWidth === "number" ? { strokeWidth: clamp(item.strokeWidth, MIN_STROKE_WIDTH, MAX_STROKE_WIDTH) } : {})
       } : {}),
-      ...(item.type === "image" ? { imageData: item.imageData as string } : {})
+      ...(item.type === "image" ? { ...(typeof item.imageId === "string" ? { imageId: item.imageId } : {}), ...(typeof item.imageData === "string" ? { imageData: item.imageData } : {}) } : {})
     });
   }
 
@@ -245,7 +258,9 @@ export function toSvg(items: Item[]): string {
         '" stroke-width="' + strokeWidth + '" stroke-opacity="' + brush.opacity +
         '" stroke-linecap="round" stroke-linejoin="round"/>';
     }
-    if (item.type === "image") return '<image x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" href="' + escapeXml(item.imageData ?? "") + '" preserveAspectRatio="xMidYMid meet"/>';
+    if (item.type === "image") return item.imageData
+      ? '<image x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" href="' + escapeXml(item.imageData) + '" preserveAspectRatio="xMidYMid meet"/>'
+      : '<rect x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" fill="#f3f1ed"/>;
     if (item.type === "line") {
       return '<line x1="' + item.x + '" y1="' + item.y + '" x2="' +
         (item.x + item.width) + '" y2="' + (item.y + item.height) +
