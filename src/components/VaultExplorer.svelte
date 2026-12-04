@@ -94,13 +94,14 @@
  async function saveCurrent():Promise<boolean>{
   const path=selectedPath;
   const snapshot=content;
-  if(!path||snapshot===savedContent)return true;
+  if(!path)return true;
   const operation=writeQueue.then(async()=>{
-   if(selectedPath===path&&snapshot===savedContent)return true;
+   const latest=selectedPath===path?content:snapshot;
+   if(selectedPath===path&&latest===savedContent)return true;
    saving=true;
    try{
-    await invoke("vault_write_file",{root,relativePath:path,content:snapshot});
-    if(selectedPath===path)savedContent=snapshot;
+    await invoke("vault_write_file",{root,relativePath:path,content:latest});
+    if(selectedPath===path)savedContent=latest;
     savedAt=new Date().toLocaleTimeString("ru-RU");error="";return true;
    }catch(e){if(selectedPath===path)error=String(e);return false;}
    finally{saving=false;}
