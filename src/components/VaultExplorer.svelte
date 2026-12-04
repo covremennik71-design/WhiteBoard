@@ -72,6 +72,9 @@
   try{
    const picked=await open({directory:true,multiple:false,title:"Выберите корневую папку хранилища"});
    if(typeof picked!=="string")return;
+   // A different note may have started opening while the native folder dialog
+   // was visible. Invalidate that pending navigation before switching roots.
+   navigationVersion++;
    root=picked;localStorage.setItem("fallmuz2.vault.root",root);
    children={};expanded=new Set();selectedPath="";selectedFolderPath="";content="";savedContent="";
    await refresh();
@@ -119,6 +122,9 @@
   return pending;
  }
  async function saveBeforeSwitch():Promise<boolean>{
+  // A previously queued write may still be finishing even if the current
+  // editor value was reverted to the old saved snapshot.
+  await saveQueue;
   let attempts=0;
   while(dirty&&attempts<10){
    const pathBefore=selectedPath;
