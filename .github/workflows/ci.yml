@@ -54,3 +54,5 @@ jobs:
         run: npm install
       - name: Validate Tauri desktop crate
         run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Test vault filesystem validation
+        run: cargo test --manifest-path src-tauri/Cargo.toml
