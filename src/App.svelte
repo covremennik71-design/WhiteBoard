@@ -1,7 +1,7 @@
 <script lang="ts">
  import {onMount,untrack} from "svelte";
  import VaultExplorer from "./components/VaultExplorer.svelte";
- import {WIDTH,HEIGHT,COLORS,MAX_ITEMS,MAX_STROKE_POINTS,BRUSH_STYLES,MAX_IMAGE_DATA_LENGTH,createItem,createImageItem,createStroke,eraseStrokes,createId,starter,validate,type BrushKind,type StrokePoint,type Item,type Kind} from "./lib/board";
+ import {WIDTH,HEIGHT,COLORS,MAX_ITEMS,MAX_STROKE_POINTS,BRUSH_STYLES,createItem,createImageItem,createStroke,eraseStrokes,createId,starter,validate,type BrushKind,type StrokePoint,type Item,type Kind} from "./lib/board";
  import {keyboardAction,mouseButtonAction} from "./lib/shortcuts";
  import {loadImageAsset,saveImageAsset} from "./lib/image-store";
  type Tool="select"|"draw"|"erase"|Exclude<Kind,"stroke"|"image">;
