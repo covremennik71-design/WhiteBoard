@@ -18,6 +18,13 @@ async function createPngBytes(page: Page): Promise<Buffer> {
   return Buffer.from(bytes);
 }
 
+async function chooseImageFromPicker(page: Page, name = "photo.png") {
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Добавить изображение" }).click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({ name, mimeType: "image/png", buffer: await createPngBytes(page) });
+}
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/");
@@ -80,21 +87,45 @@ test("draws with three brushes and nine colors, then autosaves the stroke", asyn
 });
 
 
-test("adds a file photo, resizes proportionally, and full clear can be undone",async({page})=>{
- const png=await createPngBytes(page);
- await page.locator('input[type="file"][accept="image/*"]').setInputFiles({name:"photo.png",mimeType:"image/png",buffer:png});
- const image=page.locator(".object.image");await expect(image).toHaveCount(1);await expect(image.locator("img")).toHaveAttribute("alt","photo.png");
- const bounds=await image.boundingBox(),handle=await image.locator(".resize-handle").boundingBox();if(!bounds||!handle)throw new Error("Image resize handle missing");
- const ratio=bounds.width/bounds.height;
- await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();await page.mouse.move(handle.x+85,handle.y+55,{steps:5});await page.mouse.up();
- const resized=await image.boundingBox();if(!resized)throw new Error("Resized image missing");
- expect(Math.abs(resized.width/resized.height-ratio)).toBeLessThan(.03);
- page.once("dialog",dialog=>{void dialog.accept();});
- await page.locator(".clear-button").click({timeout:5000});
- await expect(page.locator(".object.image")).toHaveCount(0,{timeout:5000});
- await page.keyboard.press("Control+z");
- await expect(page.locator(".object.image")).toHaveCount(1,{timeout:5000});
+
+test("adds an image using the toolbar file picker", async ({ page }) => {
+  await chooseImageFromPicker(page);
+  const image = page.locator(".object.image");
+  await expect(image).toHaveCount(1, { timeout: 5000 });
+  await expect(image.locator("img")).toHaveAttribute("alt", "photo.png");
 });
+
+test("resizes a canvas image while preserving its aspect ratio", async ({ page }) => {
+  await chooseImageFromPicker(page);
+  const image = page.locator(".object.image");
+  await expect(image).toHaveCount(1, { timeout: 5000 });
+  const initial = await image.boundingBox();
+  const handle = await image.locator(".resize-handle").boundingBox();
+  if (!initial || !handle) throw new Error("Image resize handle missing");
+
+  const originalRatio = initial.width / initial.height;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 50, handle.y + 35, { steps: 4 });
+  await page.mouse.up();
+
+  const resized = await image.boundingBox();
+  if (!resized) throw new Error("Resized image missing");
+  expect(resized.width).toBeGreaterThan(initial.width + 5);
+  expect(Math.abs(resized.width / resized.height - originalRatio)).toBeLessThan(0.03);
+});
+
+test("clears the canvas and restores an image with undo", async ({ page }) => {
+  await chooseImageFromPicker(page);
+  await expect(page.locator(".object.image")).toHaveCount(1, { timeout: 5000 });
+
+  page.once("dialog", dialog => { void dialog.accept(); });
+  await page.locator(".clear-button").click({ timeout: 5000 });
+  await expect(page.locator(".object.image")).toHaveCount(0, { timeout: 5000 });
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".object.image")).toHaveCount(1, { timeout: 5000 });
+});
+
 
 test("pastes images from clipboard and accepts dragged image files",async({page})=>{
  await page.evaluate(async()=>{
