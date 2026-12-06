@@ -190,9 +190,16 @@ test("migrates existing board data to the renamed app storage namespace",async({
  await expect.poll(async()=>page.evaluate(()=>localStorage.getItem("whiteboardmbc.board.v1"))).toContain("legacy-note");
 });
 
-test("adds a rectangle, edits its text and clamps inspector geometry", async ({ page }) => {
+test("adds a rectangle from an inner canvas layer, edits it and clamps inspector geometry", async ({ page }) => {
   await page.getByRole("button", { name: "Прямоугольник" }).click();
-  await page.locator(".board").click({ position: { x: 760, y: 590 } });
+  await page.locator(".grid").evaluate((layer) => {
+    const board = layer.parentElement!;
+    const bounds = board.getBoundingClientRect();
+    layer.dispatchEvent(new PointerEvent("pointerdown", {
+      pointerId: 41, pointerType: "mouse", button: 0, bubbles: true, cancelable: true,
+      clientX: bounds.left + 760, clientY: bounds.top + 590
+    }));
+  });
   await expect(page.locator(".object")).toHaveCount(7);
 
   const selected = page.locator(".object.selected");
