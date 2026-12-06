@@ -106,3 +106,5 @@
 .tools .history-button{width:27px;height:29px;flex:0 0 27px;border:1px solid #ebe9e4;background:#fff;color:#777;font-size:18px;line-height:1}
 .tools .history-button:hover:not(:disabled){border-color:#e52d3d;color:#bd1e2d;background:#fff6f6}
 .tools .history-button:disabled{opacity:.32;cursor:not-allowed}
+
+.object.image .image-loading{display:grid;width:100%;height:100%;place-items:center;color:#8e8980;background:#f5f3ef;font:9px var(--mono);letter-spacing:.04em}
