@@ -21,6 +21,7 @@
  const vaultRootKey="whiteboardmbc.vault.root";
  const legacyStoragePrefix=["fall","muz2"].join("");
  function loadVaultRoot(){const current=localStorage.getItem(vaultRootKey);if(current!==null)return current;const legacy=localStorage.getItem(`${legacyStoragePrefix}.vault.root`);if(legacy!==null){try{localStorage.setItem(vaultRootKey,legacy);}catch{}}return legacy??"";}
+ let vaultPanel=$state<HTMLElement>();
  let root=$state("");
  let children=$state<Record<string,Entry[]>>({});
  let expanded=$state<Set<string>>(new Set());
@@ -320,10 +321,16 @@
   const keys=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.code==="KeyS"){e.preventDefault();void saveCurrent();}};
   const saveOnBlur=()=>{if(dirty)void saveCurrent();};
   const saveOnHide=()=>{if(document.visibilityState==="hidden"&&dirty)void saveCurrent();};
+  const delegatedPreviewClick=(event:MouseEvent)=>{
+   const target=event.target;
+   if(!(target instanceof Element)||!target.closest(".markdown-preview"))return;
+   void handlePreviewClick(event);
+  };
+  vaultPanel?.addEventListener("click",delegatedPreviewClick);
   window.addEventListener("keydown",keys);
   window.addEventListener("blur",saveOnBlur);
   document.addEventListener("visibilitychange",saveOnHide);
-  return()=>{window.removeEventListener("keydown",keys);window.removeEventListener("blur",saveOnBlur);document.removeEventListener("visibilitychange",saveOnHide);if(poll)clearInterval(poll);};
+  return()=>{vaultPanel?.removeEventListener("click",delegatedPreviewClick);window.removeEventListener("keydown",keys);window.removeEventListener("blur",saveOnBlur);document.removeEventListener("visibilitychange",saveOnHide);if(poll)clearInterval(poll);};
  });
  onDestroy(()=>{if(dirty)void saveCurrent();});
  $effect(()=>{
@@ -334,7 +341,7 @@
  });
 </script>
 
-<section class="vault-panel" class:standalone>
+<section class="vault-panel" class:standalone bind:this={vaultPanel}>
 
 {#if standalone && selectedPath && selectedKind==="markdown"}
  <main class="markdown-standalone">
@@ -348,8 +355,7 @@
    </div>
   </header>
   {#if mode==="preview"}
-   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
-   <div class="markdown-preview standalone-preview" role="document" aria-label="Отдельный просмотр Markdown" tabindex="0" onclick={handlePreviewClick}>{@html preview}</div>
+   <div class="markdown-preview standalone-preview" role="document" aria-label="Отдельный просмотр Markdown">{@html preview}</div>
   {:else}
    <textarea class="markdown-source standalone-source" aria-label="Редактор Markdown" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
   {/if}
@@ -420,8 +426,7 @@
     {:else if selectedKind==="pdf"}
      <iframe class="pdf-preview" src={assetUrl} title={"Предпросмотр "+nameOf(selectedPath)}></iframe>
     {:else if selectedKind==="markdown"&&mode==="preview"}
-     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
-      <div class="markdown-preview" role="application" aria-label="Предпросмотр Markdown" tabindex="0" onclick={handlePreviewClick} onkeydown={()=>{}}>{@html preview}</div>
+      <div class="markdown-preview" role="document" aria-label="Предпросмотр Markdown">{@html preview}</div>
     {:else}
      <textarea class="markdown-source" aria-label="Редактор документа" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
     {/if}
