@@ -30,6 +30,17 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
+test("still mounts the starter canvas when browser storage reads are blocked", async ({ page }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.getItem = function () {
+      throw new DOMException("Storage access is blocked", "SecurityError");
+    };
+  });
+  await page.reload();
+  await expect(page.locator(".board")).toBeVisible();
+  await expect(page.locator(".object")).toHaveCount(6);
+});
+
 test("renders the starter board and persists inline edits after reload", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toHaveCount(0);
   await expect(page.locator(".object")).toHaveCount(6);
