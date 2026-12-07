@@ -349,12 +349,6 @@
    <footer class="vault-footer"><span><i></i> {selectedKind.toUpperCase()} / ЛОКАЛЬНОЕ ХРАНИЛИЩЕ</span><span>{selectedPath}</span></footer>
   </main>
 {:else}
-   <textarea class="markdown-source standalone-source" aria-label="Редактор Markdown" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
-  {/if}
-  {#if error}<div class="vault-error" role="alert">{error}</div>{/if}
-  <footer class="vault-footer"><span><i></i> MARKDOWN / ЛОКАЛЬНОЕ ХРАНИЛИЩЕ</span><span>{selectedPath}</span></footer>
- </main>
-{:else}
 
  <header class="vault-top">
   <div><small>LOCAL WORKSPACE / DOCUMENTS</small><h1>Документы</h1><p>Единое пространство для Markdown, текста, кода, PDF и изображений.</p></div>
