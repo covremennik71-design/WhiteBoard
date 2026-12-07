@@ -18,7 +18,18 @@
  const STORAGE_PREFIX="whiteboardmbc";
  const LEGACY_STORAGE_PREFIX=["fall","muz2"].join("");
  function storageKey(name:string){return `${STORAGE_PREFIX}.${name}`;}
- function readStorage(name:string):string|null{const current=localStorage.getItem(storageKey(name));if(current!==null)return current;const legacy=localStorage.getItem(`${LEGACY_STORAGE_PREFIX}.${name}`);if(legacy!==null){try{localStorage.setItem(storageKey(name),legacy);}catch{}}return legacy;}
+ function readStorage(name:string):string|null{
+  try{
+   const current=localStorage.getItem(storageKey(name));
+   if(current!==null)return current;
+   const legacy=localStorage.getItem(`${LEGACY_STORAGE_PREFIX}.${name}`);
+   if(legacy!==null){try{localStorage.setItem(storageKey(name),legacy);}catch{/* Storage may be read-only. */}}
+   return legacy;
+  }catch{
+   // A blocked WebView storage origin must not stop the whole Svelte app from mounting.
+   return null;
+  }
+ }
  const key=storageKey("board.v1"),projectsKey=storageKey("projects.v1"),activeKey=storageKey("active-project");
  function load():Item[]{try{const raw=readStorage("board.v1");if(raw)return validate(JSON.parse(raw))??starter();}catch{}return starter();}
  function loadTitle():string{try{return (readStorage("title")||"Новая доска").slice(0,80);}catch{return "Новая доска";}}
