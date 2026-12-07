@@ -173,7 +173,7 @@ test("pastes images from clipboard even while a text field is focused and accept
  await expect(page.locator(".object.image")).toHaveCount(2);
 });
 
-test("brush and eraser widths are configurable, and eraser removes only a stroke section",async({page})=>{
+test("brush and eraser widths are configurable, and eraser removes a stroke section live while the pointer is down",async({page})=>{
  await page.getByRole("button",{name:"Рисование"}).click();
  const bounds=await page.locator(".board").boundingBox();if(!bounds)throw new Error("Canvas missing");
  await page.getByRole("slider",{name:"Размер кисти"}).evaluate((e:HTMLInputElement)=>{e.value="16";e.dispatchEvent(new Event("input",{bubbles:true}));});
@@ -181,7 +181,9 @@ test("brush and eraser widths are configurable, and eraser removes only a stroke
  await expect(page.locator(".stroke-layer path")).toHaveAttribute("stroke-width","16");
  await page.getByRole("button",{name:"Ластик"}).click();
  await page.getByRole("slider",{name:"Размер ластика"}).evaluate((e:HTMLInputElement)=>{e.value="40";e.dispatchEvent(new Event("input",{bubbles:true}));});
- await page.mouse.move(bounds.x+450,bounds.y+440);await page.mouse.down();await page.mouse.move(bounds.x+451,bounds.y+441);await page.mouse.up();
+ await page.mouse.move(bounds.x+450,bounds.y+440);await page.mouse.down();await page.mouse.move(bounds.x+451,bounds.y+441);
+ await expect(page.locator(".stroke-layer")).toHaveCount(2);
+ await page.mouse.up();
  await expect(page.locator(".stroke-layer")).toHaveCount(2);
 });
 
