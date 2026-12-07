@@ -318,15 +318,15 @@ test("shows the keyboard shortcuts dialog", async ({ page }) => {
 
 
 test("keeps recently opened navigation visible across workspace sections", async ({ page }) => {
-  await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ")).toBeVisible();
+  await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Библиотека" }).click();
   await expect(page.getByRole("heading", { name: "Библиотека проектов" })).toBeVisible();
-  await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ")).toBeVisible();
+  await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Документы" }).click();
   await expect(page.getByRole("heading", { name: "Документы", exact: true })).toBeVisible();
   await expect(page.getByText("Хранилище не выбрано")).toBeVisible();
   await expect(page.getByRole("button", { name: "Выбрать папку" })).toBeVisible();
   await expect(page.locator(".quick-access, .document-tabs")).toHaveCount(0);
-  await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ")).toBeVisible();
+  await expect(page.getByText("НЕДАВНО ОТКРЫТЫЕ", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toHaveCount(0);
 });
