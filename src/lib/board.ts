@@ -112,7 +112,7 @@ export function createImageItem(source: string, x: number, y: number, width: num
 export function createSticker(filePath: string, fileKind: StickerFileKind, title: string, x: number, y: number): Item {
   const safePath = filePath.trim().replace(/\\/g, "/");
   const validPath = safePath.length > 0 && safePath.length <= 1024 &&
-    !safePath.startsWith("/") && !/[\\u0000-\\u001f]/.test(safePath) &&
+    !safePath.startsWith("/") && !/[\u0000-\u001f]/.test(safePath) &&
     !safePath.split("/").some((part) => !part || part === "." || part === "..");
   if (!validPath) throw new TypeError("Sticker file path is invalid.");
   if (!["markdown", "text", "image", "pdf"].includes(fileKind)) throw new TypeError("Sticker file kind is invalid.");
@@ -209,7 +209,7 @@ export function validate(value: unknown): Item[] | null {
     if (item.type === "sticker") {
       const path = item.filePath;
       const validPath = typeof path === "string" && path.length > 0 && path.length <= 1024 &&
-        !path.startsWith("/") && !/[\\u0000-\\u001f]/.test(path) &&
+        !path.startsWith("/") && !/[\u0000-\u001f]/.test(path) &&
         !path.split("/").some((part) => !part || part === "." || part === "..");
       if (!validPath || !["markdown", "text", "image", "pdf"].includes(String(item.fileKind))) return null;
     }
