@@ -3,7 +3,8 @@ export const HEIGHT = 1040;
 export const MAX_ITEMS = 2000;
 export const MAX_TEXT_LENGTH = 12000;
 
-export type Kind = "note" | "rect" | "para" | "text" | "line" | "stroke" | "image";
+export type StickerFileKind = "markdown" | "text" | "image" | "pdf";
+export type Kind = "note" | "rect" | "para" | "text" | "line" | "stroke" | "image" | "sticker";
 export type BrushKind = "pencil" | "marker" | "highlighter";
 export interface StrokePoint { x: number; y: number; }
 export const MAX_STROKE_POINTS = 1200;
@@ -29,10 +30,12 @@ export interface Item {
   points?: StrokePoint[];
   imageId?: string;
   imageData?: string;
+  filePath?: string;
+  fileKind?: StickerFileKind;
 }
 
 export const COLORS = ["#e52d3d", "#f5c7c9", "#f6eee6", "#202020", "#ffffff"] as const;
-const KINDS = new Set<Kind>(["note", "rect", "para", "text", "line", "stroke", "image"]);
+const KINDS = new Set<Kind>(["note", "rect", "para", "text", "line", "stroke", "image", "sticker"]);
 
 export function createId(): string {
   return globalThis.crypto?.randomUUID?.()
@@ -43,12 +46,12 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-export function createItem(type: Exclude<Kind, "stroke" | "image">, x: number, y: number): Item {
+export function createItem(type: Exclude<Kind, "stroke" | "image" | "sticker">, x: number, y: number): Item {
   if (!Number.isFinite(x) || !Number.isFinite(y)) {
     throw new RangeError("Item coordinates must be finite numbers.");
   }
 
-  const sizes: Record<Exclude<Kind, "stroke" | "image">, [number, number, string, string]> = {
+  const sizes: Record<Exclude<Kind, "stroke" | "image" | "sticker">, [number, number, string, string]> = {
     note: [270, 206, "#f6eee6", "Новая заметка\n\nДобавьте мысль или задачу."],
     rect: [330, 178, "#e52d3d", "НОВОЕ НАПРАВЛЕНИЕ"],
     para: [390, 170, "#f5c7c9", "ИДЕЯ / КОНЦЕПЦИЯ"],
@@ -103,6 +106,23 @@ export function createImageItem(source: string, x: number, y: number, width: num
     x: clamp(x, 0, WIDTH - safeWidth), y: clamp(y, 0, HEIGHT - safeHeight),
     width: safeWidth, height: safeHeight, content: name.slice(0, 240), color: "#ffffff",
     ...(isEmbeddedData ? { imageData: source } : { imageId: source })
+  };
+}
+
+export function createSticker(filePath: string, fileKind: StickerFileKind, title: string, x: number, y: number): Item {
+  const safePath = filePath.trim().replace(/\\/g, "/");
+  const validPath = safePath.length > 0 && safePath.length <= 1024 &&
+    !safePath.startsWith("/") && !/[\\u0000-\\u001f]/.test(safePath) &&
+    !safePath.split("/").some((part) => !part || part === "." || part === "..");
+  if (!validPath) throw new TypeError("Sticker file path is invalid.");
+  if (!["markdown", "text", "image", "pdf"].includes(fileKind)) throw new TypeError("Sticker file kind is invalid.");
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new RangeError("Sticker coordinates must be finite numbers.");
+  const width = 258, height = 126;
+  return {
+    id: createId(), type: "sticker",
+    x: clamp(x, 0, WIDTH - width), y: clamp(y, 0, HEIGHT - height),
+    width, height, color: "#f6eee6", content: title.slice(0, 240),
+    filePath: safePath, fileKind
   };
 }
 
@@ -186,6 +206,14 @@ export function validate(value: unknown): Item[] | null {
       if (!validData && !validId) return null;
     }
 
+    if (item.type === "sticker") {
+      const path = item.filePath;
+      const validPath = typeof path === "string" && path.length > 0 && path.length <= 1024 &&
+        !path.startsWith("/") && !/[\\u0000-\\u001f]/.test(path) &&
+        !path.split("/").some((part) => !part || part === "." || part === "..");
+      if (!validPath || !["markdown", "text", "image", "pdf"].includes(String(item.fileKind))) return null;
+    }
+
     if (item.type === "stroke") {
       if (item.strokeWidth !== undefined && (typeof item.strokeWidth !== "number" || !Number.isFinite(item.strokeWidth))) return null;
       const points = item.points;
@@ -221,7 +249,8 @@ export function validate(value: unknown): Item[] | null {
         points: (item.points as StrokePoint[]).map((point) => ({ x: point.x, y: point.y })),
         ...(typeof item.strokeWidth === "number" ? { strokeWidth: clamp(item.strokeWidth, MIN_STROKE_WIDTH, MAX_STROKE_WIDTH) } : {})
       } : {}),
-      ...(item.type === "image" ? { ...(typeof item.imageId === "string" ? { imageId: item.imageId } : {}), ...(typeof item.imageData === "string" ? { imageData: item.imageData } : {}) } : {})
+      ...(item.type === "image" ? { ...(typeof item.imageId === "string" ? { imageId: item.imageId } : {}), ...(typeof item.imageData === "string" ? { imageData: item.imageData } : {}) } : {}),
+      ...(item.type === "sticker" ? { filePath: item.filePath as string, fileKind: item.fileKind as StickerFileKind } : {})
     });
   }
 
