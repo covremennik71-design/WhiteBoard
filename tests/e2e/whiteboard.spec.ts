@@ -205,6 +205,10 @@ test("migrates existing board data to the renamed app storage namespace",async({
 
 test("adds a rectangle from an inner canvas layer, edits it and clamps inspector geometry", async ({ page }) => {
   await page.getByRole("button", { name: "Создать заметку" }).click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveCount(6);
+  for (const shape of ["Прямоугольник", "Квадрат", "Параллелограмм", "Трапеция", "Шестиугольник", "Восьмиугольник"]) {
+    await expect(page.getByRole("menuitem", { name: shape })).toBeVisible();
+  }
   await page.getByRole("menuitem", { name: "Прямоугольник" }).click();
   await page.locator(".grid").evaluate((layer) => {
     const board = layer.parentElement!;
