@@ -315,7 +315,7 @@ export function toSvg(items: Item[]): string {
           const angle = -Math.PI / 2 + index * Math.PI * 2 / count;
           return [item.x + item.width / 2 + Math.cos(angle) * (item.width / 2), item.y + item.height / 2 + Math.sin(angle) * (item.height / 2)] as [number, number];
         });
-        if (item.type === "octagon") points = [[item.x+cut,item.y],[item.x+item.width-cut,item.y],[item.x+item.width,item.y+cut],[item.x+item.width,item.y+item.height-cut],[item.x+item.width-cut,item.y+item.height],[item.x+cut,item.y+item.height],[item.x,item.y+item.height-cut],[item.x,item.y+cut]];
+        if (item.type === "octagon") { const cut = Math.min(item.width, item.height) * 0.28; points = [[item.x+cut,item.y],[item.x+item.width-cut,item.y],[item.x+item.width,item.y+cut],[item.x+item.width,item.y+item.height-cut],[item.x+item.width-cut,item.y+item.height],[item.x+cut,item.y+item.height],[item.x,item.y+item.height-cut],[item.x,item.y+cut]]; }
       }
       return '<polygon points="' + points.map(point => point.join(",")).join(" ") + '" fill="' + item.color + '"/>' + text;
     }
