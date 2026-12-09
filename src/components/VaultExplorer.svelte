@@ -3,17 +3,19 @@
  import {invoke} from "@tauri-apps/api/core";
  import {open} from "@tauri-apps/plugin-dialog";
  import {renderMarkdown} from "../lib/markdown";
+ import type {StickerFileKind} from "../lib/board";
  import {normalizeVaultPath,parentVaultPath,remapVaultPath} from "../lib/vault-path";
 
  type DocKind="markdown"|"text"|"image"|"pdf";
  type Entry={name:string;path:string;isDir:boolean;isMarkdown:boolean;extension:string;kind:DocKind|"folder"};
  type Row=Entry & {depth:number};
- type OpenTab={path:string;name:string;extension:string;kind:DocKind};
  type RecentPayload={path:string;title:string;kind:string};
+ type StickerPayload={path:string;title:string;kind:StickerFileKind};
  type OpenRequest={path:string;token:number};
- let {onClose,onRecentlyOpened,openRequest,standalone=false,onStandaloneChange}:{
+ let {onClose,onRecentlyOpened,onAddSticker,openRequest,standalone=false,onStandaloneChange}:{
   onClose:()=>void;
   onRecentlyOpened?:(entry:RecentPayload)=>void;
+  onAddSticker?:(entry:StickerPayload)=>void;
   openRequest?:OpenRequest|null;
   standalone?:boolean;
   onStandaloneChange?:(value:boolean)=>void;
@@ -29,7 +31,6 @@
  let selectedFolderPath=$state("");
  let selectedKind=$state<DocKind>("markdown");
  let selectedExtension=$state("md");
- let tabs=$state<OpenTab[]>([]);
  let content=$state("");
  let savedContent=$state("");
  let assetUrl=$state("");
@@ -78,7 +79,6 @@
      if(selectedPath===selectedAtStart&&!dirty){content=latest;savedContent=latest;}
     }catch{
      if(selectedPath===selectedAtStart&&!dirty){
-      tabs=tabs.filter(tab=>tab.path!==selectedAtStart);
       closeActiveDocument();
      }
     }
@@ -86,7 +86,7 @@
   }catch(e){error=String(e);}
   finally{busy=false;}
 }
- function openStandalone(){if(selectedKind!=="markdown")return;mode="preview";onStandaloneChange?.(true);}
+ function openStandalone(){if(selectedKind==="markdown")mode="preview";else mode="edit";onStandaloneChange?.(true);}
  function closeActiveDocument(){
   selectedPath="";assetUrl="";content="";savedContent="";selectedExtension="";selectedKind="markdown";
  }
@@ -99,7 +99,7 @@
    if(typeof picked!=="string")return;
    navigationVersion++;
    root=picked;localStorage.setItem(vaultRootKey,root);
-   children={};expanded=new Set();tabs=[];selectedFolderPath="";closeActiveDocument();
+    children={};expanded=new Set();selectedFolderPath="";closeActiveDocument();
    await refresh();
   }catch(e){error=String(e);}
 }
@@ -179,14 +179,14 @@
    const name=nameOf(normalized);
    selectedPath=normalized;selectedFolderPath=parentVaultPath(normalized);
    selectedKind=kind;selectedExtension=ext;content=nextContent;savedContent=nextContent;assetUrl=nextAsset;mode="edit";error="";
-   const tab:OpenTab={path:normalized,name,extension:ext,kind};
-   if(!tabs.some(v=>v.path===normalized))tabs=[...tabs,tab];
    onRecentlyOpened?.({path:normalized,title:name,kind:ext||kind});
    return true;
   }catch(e){if(request===navigationVersion)error=String(e);return false;}
  }
 
  async function openFile(entry:Entry){if(entry.isDir)return;await openPath(entry.path);}
+ async function openFileStandalone(entry:Entry){if(entry.isDir)return;if(await openPath(entry.path))openStandalone();}
+ async function addAsSticker(){if(!selectedPath||!onAddSticker)return;if(!(await saveBeforeSwitch()))return;onAddSticker({path:selectedPath,title:nameOf(selectedPath),kind:selectedKind});}
  async function handlePreviewClick(event:MouseEvent){
   const target=event.target as HTMLElement;
   const anchor=target.closest("a");
@@ -214,17 +214,6 @@
   error="Связанная заметка не найдена: "+rawTarget;
  }
 
- async function activateTab(path:string){await openPath(path);}
- async function closeTab(path:string){
-  if(path===selectedPath&&!(await saveBeforeSwitch()))return;
-  const remaining=tabs.filter(v=>v.path!==path);tabs=remaining;
-  if(selectedPath===path){
-   navigationVersion++;
-   closeActiveDocument();
-   if(remaining.length)await openPath(remaining[remaining.length-1].path);
-  }
- }
-
  async function createEntry(type:"file"|"folder"){
   if(!(await saveBeforeSwitch()))return;
   navigationVersion++;
@@ -248,10 +237,6 @@
   navigationVersion++;
   try{
    const next=await invoke<string>("vault_rename_entry",{root,relativePath:path,newName:name});
-   tabs=tabs.map(tab=>{
-    const mapped=remapVaultPath(tab.path,path,next);
-    return {...tab,path:mapped,name:nameOf(mapped),extension:extensionOf(mapped)};
-   });
    selectedPath=remapVaultPath(selectedPath,path,next);
    selectedFolderPath=remapVaultPath(selectedFolderPath,path,next);
    expanded=new Set([...expanded].map(value=>remapVaultPath(value,path,next)));
@@ -275,10 +260,6 @@
   navigationVersion++;
   try{
    const next=await invoke<string>("vault_move_entry",{root,relativePath:path,destinationPath:destination});
-   tabs=tabs.map(tab=>{
-    const mapped=remapVaultPath(tab.path,path,next);
-    return {...tab,path:mapped,name:nameOf(mapped),extension:extensionOf(mapped)};
-   });
    selectedPath=remapVaultPath(selectedPath,path,next);
    selectedFolderPath=remapVaultPath(selectedFolderPath,path,next);
    expanded=new Set([...expanded].map(value=>remapVaultPath(value,path,next)));
@@ -296,13 +277,11 @@
   navigationVersion++;
   try{
    await invoke("vault_delete_entry",{root,relativePath:path});
-   tabs=tabs.filter(tab=>tab.path!==path&&!(isFolder&&tab.path.startsWith(path+"/")));
    if(selectedPath===path||(isFolder&&selectedPath.startsWith(path+"/")))closeActiveDocument();
    if(selectedFolderPath===path||selectedFolderPath.startsWith(path+"/"))selectedFolderPath="";
    expanded=new Set([...expanded].filter(p=>p!==path&&!(isFolder&&p.startsWith(path+"/"))));
    children={};
    await refresh();
-   if(!selectedPath&&tabs.length)await openPath(tabs[tabs.length-1].path);
   }catch(e){error=String(e);}
  }
 
@@ -343,25 +322,32 @@
 
 <section class="vault-panel" class:standalone bind:this={vaultPanel}>
 
-{#if standalone && selectedPath && selectedKind==="markdown"}
- <main class="markdown-standalone">
-  <header class="standalone-head">
-   <button class="standalone-back" onclick={()=>onStandaloneChange?.(false)}>← Документы</button>
-   <div class="standalone-title"><small>MARKDOWN / ОТДЕЛЬНЫЙ ДОКУМЕНТ</small><strong>{nameOf(selectedPath)}</strong><span>{selectedPath}</span></div>
-   <div class="standalone-actions">
-    <button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button>
-    <button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button>
-    <span class="autosave-state">{saving?"Сохраняю…":dirty?"Автосохранение…":savedAt?"Сохранено "+savedAt:"Автосохранение включено"}</span>
-   </div>
-  </header>
-  {#if mode==="preview"}
-   <div class="markdown-preview standalone-preview" role="document" aria-label="Отдельный просмотр Markdown">{@html preview}</div>
-  {:else}
-   <textarea class="markdown-source standalone-source" aria-label="Редактор Markdown" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
-  {/if}
-  {#if error}<div class="vault-error" role="alert">{error}</div>{/if}
-  <footer class="vault-footer"><span><i></i> MARKDOWN / ЛОКАЛЬНОЕ ХРАНИЛИЩЕ</span><span>{selectedPath}</span></footer>
- </main>
+{#if standalone && selectedPath}
+  <main class="markdown-standalone">
+   <header class="standalone-head">
+    <button class="standalone-back" onclick={()=>onStandaloneChange?.(false)}>← Документы</button>
+    <div class="standalone-title"><small>{selectedKind.toUpperCase()} / ОТДЕЛЬНЫЙ ДОКУМЕНТ</small><strong>{nameOf(selectedPath)}</strong><span>{selectedPath}</span></div>
+    <div class="standalone-actions">
+     {#if selectedKind==="markdown"}
+      <button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button>
+      <button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button>
+     {/if}
+     {#if selectedKind==="markdown"||selectedKind==="text"}<span class="autosave-state">{saving?"Сохраняю…":dirty?"Автосохранение…":savedAt?"Сохранено "+savedAt:"Автосохранение включено"}</span>{/if}
+     <button onclick={addAsSticker}>＋ Стикер</button>
+    </div>
+   </header>
+   {#if selectedKind==="image"}
+    <div class="asset-preview standalone-asset-preview"><img src={assetUrl} alt={"Предпросмотр "+nameOf(selectedPath)}/></div>
+   {:else if selectedKind==="pdf"}
+    <iframe class="pdf-preview standalone-pdf-preview" src={assetUrl} title={"Предпросмотр "+nameOf(selectedPath)}></iframe>
+   {:else if selectedKind==="markdown"&&mode==="preview"}
+    <div class="markdown-preview standalone-preview" role="document" aria-label="Отдельный просмотр Markdown">{@html preview}</div>
+   {:else}
+    <textarea class="markdown-source standalone-source" aria-label="Редактор отдельного документа" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
+   {/if}
+   {#if error}<div class="vault-error" role="alert">{error}</div>{/if}
+   <footer class="vault-footer"><span><i></i> {selectedKind.toUpperCase()} / ЛОКАЛЬНОЕ ХРАНИЛИЩЕ</span><span>{selectedPath}</span></footer>
+  </main>
 {:else}
 
  <header class="vault-top">
@@ -375,13 +361,6 @@
     <button title="Новая папка" disabled={!root} onclick={()=>createEntry("folder")}>▣</button>
     <button title="Обновить" disabled={!root||busy} onclick={refresh}>↻</button>
    </div></div>
-   {#if tabs.length}
-    <div class="quick-access"><div class="side-caption">БЫСТРЫЙ ДОСТУП <span>{tabs.length.toString().padStart(2,"0")}</span></div>
-     {#each tabs as tab}
-      <div class="quick-doc"><button class:chosen={selectedPath===tab.path} title={tab.path} onclick={()=>activateTab(tab.path)}><i>{tab.extension.toUpperCase().slice(0,4)}</i><span>{tab.name}</span></button><button class="quick-close" aria-label={"Закрыть "+tab.name} onclick={()=>closeTab(tab.path)}>×</button></div>
-     {/each}
-    </div>
-   {/if}
    {#if !root}
     <div class="vault-empty"><span>⌁</span><strong>Хранилище не выбрано</strong><p>Выберите корневую папку. Документы останутся обычными файлами на диске.</p><button onclick={chooseRoot}>Выбрать папку</button></div>
    {:else}
@@ -393,7 +372,7 @@
         <button class:expanded={expanded.has(entry.path)} class:chosen={selectedFolderPath===entry.path} class="tree-item folder" onclick={()=>{selectedFolderPath=entry.path;void toggleFolder(entry);}}><span>{expanded.has(entry.path)?"▾":"▸"}</span><b>▰</b>{entry.name}</button>
         {#if selectedFolderPath===entry.path}<div class="tree-actions"><button title="Новый документ в папке" onclick={()=>createEntry("file")}>＋ ДОК</button><button title="Переименовать папку" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Переместить папку" onclick={()=>moveEntry(entry.path)}>Переместить</button><button title="Удалить папку" onclick={()=>deleteEntry(entry.path,true)}>×</button></div>{/if}
        {:else}
-        <button class:chosen={selectedPath===entry.path} class="tree-item file" onclick={()=>openFile(entry)}><span>·</span><b>{entry.extension.toUpperCase().slice(0,4)}</b>{entry.name}</button>
+        <button class:chosen={selectedPath===entry.path} class="tree-item file" title={entry.path} onclick={()=>openFile(entry)} ondblclick={()=>void openFileStandalone(entry)}><span>·</span><b>{entry.extension.toUpperCase().slice(0,4)}</b>{entry.name}</button>
         {#if selectedPath===entry.path}<div class="tree-actions"><button title="Переименовать документ" onclick={()=>renameEntry(entry.path)}>Переименовать</button><button title="Переместить документ" onclick={()=>moveEntry(entry.path)}>Переместить</button><button title="Удалить документ" onclick={()=>deleteEntry(entry.path)}>×</button></div>{/if}
        {/if}
       </div>
@@ -403,22 +382,12 @@
    {/if}
   </aside>
   <main class="vault-editor">
-   {#if tabs.length}
-    <div class="document-tabs" aria-label="Открытые вкладки">
-     {#each tabs as tab}
-      <div class:active={selectedPath===tab.path} class="document-tab">
-       <button class="tab-open" title={tab.path} onclick={()=>activateTab(tab.path)}><i>{tab.extension.toUpperCase().slice(0,4)}</i><span>{tab.name}</span></button>
-       <button class="tab-close" aria-label={"Закрыть "+tab.name} onclick={()=>closeTab(tab.path)}>×</button>
-      </div>
-     {/each}
-    </div>
-   {/if}
    {#if selectedPath}
     <div class="document-head"><div><small>{selectedKind==="markdown"?"MARKDOWN DOCUMENT":selectedKind==="image"?"IMAGE PREVIEW":selectedKind==="pdf"?"PDF DOCUMENT":"TEXT DOCUMENT"}</small><strong>{selectedPath}</strong><span>{dirty?"Есть несохранённые изменения":savedAt?"Сохранено "+savedAt:"Сохранено"}</span></div>
      <div class="document-actions">
-      {#if selectedKind==="markdown"}<button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button><button onclick={openStandalone}>Открыть отдельно ↗</button>{:else if selectedKind==="text"}<span class="format-label">{selectedExtension.toUpperCase()} / TEXT</span>{/if}
+      {#if selectedKind==="markdown"}<button class:active={mode==="edit"} onclick={()=>mode="edit"}>Редактор</button><button class:active={mode==="preview"} onclick={()=>mode="preview"}>Просмотр</button>{:else if selectedKind==="text"}<span class="format-label">{selectedExtension.toUpperCase()} / TEXT</span>{/if}
       {#if selectedKind==="markdown"||selectedKind==="text"}<span class="autosave-state">{saving?"Сохраняю…":dirty?"Автосохранение…":savedAt?"Сохранено "+savedAt:"Автосохранение включено"}</span>{/if}
-      <button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button onclick={()=>moveEntry(selectedPath)}>Переместить</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button>
+      <button onclick={openStandalone}>Открыть отдельно ↗</button><button onclick={addAsSticker}>＋ Стикер</button><button onclick={()=>renameEntry(selectedPath)}>Переименовать</button><button onclick={()=>moveEntry(selectedPath)}>Переместить</button><button class="danger" onclick={()=>deleteEntry(selectedPath)}>Удалить</button>
      </div>
     </div>
     {#if selectedKind==="image"}
@@ -431,7 +400,7 @@
      <textarea class="markdown-source" aria-label="Редактор документа" bind:value={content} spellcheck={false} onblur={()=>{if(dirty)void saveCurrent();}}></textarea>
     {/if}
    {:else}
-    <div class="vault-welcome"><div>DOC</div><h2>Документы в одном пространстве.</h2><p>Откройте заметку, текстовый файл, код, PDF или изображение в новой вкладке. Открытые вкладки останутся в быстром доступе, пока приложение работает.</p>{#if root}<button onclick={()=>createEntry("file")}>＋ Создать документ</button>{/if}</div>
+    <div class="vault-welcome"><div>DOC</div><h2>Документы в одном пространстве.</h2><p>Откройте файл одним нажатием или дважды нажмите на него для отдельного просмотра. Недавно открытые документы доступны в боковой панели пространства.</p>{#if root}<button onclick={()=>createEntry("file")}>＋ Создать документ</button>{/if}</div>
    {/if}
   </main>
  </div>

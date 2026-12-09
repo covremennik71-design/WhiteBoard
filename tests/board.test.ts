@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderMarkdown } from "../src/lib/markdown";
 import {
   COLORS, HEIGHT, MAX_ITEMS, MAX_TEXT_LENGTH, MAX_STROKE_POINTS, WIDTH,
-  BRUSH_STYLES, createImageItem, createItem, createStroke, eraseStrokes, starter, toSvg, validate, type Item
+  BRUSH_STYLES, createImageItem, createItem, createSticker, createStroke, eraseStrokes, starter, toSvg, validate, type Item
 } from "../src/lib/board";
 
 describe("board model", () => {
@@ -66,6 +66,16 @@ describe("board model", () => {
     expect(validate([{ ...stroke, brush: "airbrush" }])).toBeNull();
     expect(validate([{ ...stroke, points: [{ x: Number.POSITIVE_INFINITY, y: 0 }, { x: 1, y: 1 }] }])).toBeNull();
     expect(createStroke([{ x: 4, y: 4 }], "#202020", "pencil")).toBeNull();
+  });
+
+  it("creates and validates a document sticker reference",()=>{
+    const sticker=createSticker("Research/Plan.md","markdown","Plan.md",120,140);
+    expect(sticker.type).toBe("sticker");
+    expect(sticker.filePath).toBe("Research/Plan.md");
+    expect(sticker.fileKind).toBe("markdown");
+    expect(validate([sticker])).toEqual([sticker]);
+    expect(()=>createSticker("../outside.md","markdown","Outside",0,0)).toThrow();
+    expect(validate([{...sticker,filePath:"../outside.md"}])).toBeNull();
   });
 
   it("creates and validates an embedded image object",()=>{
