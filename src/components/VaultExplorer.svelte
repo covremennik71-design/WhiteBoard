@@ -423,21 +423,11 @@
  .vault-workspace{display:grid;grid-template-columns:260px minmax(0,1fr);flex:1;min-height:0;border:1px solid #e9e8e4;border-top:0;background:white}
  .vault-sidebar{display:flex;flex-direction:column;min-height:0;border-right:1px solid #e9e8e4;overflow:hidden}
  .vault-sidebar-head{height:45px;flex:0 0 45px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;border-bottom:1px solid #efeee9}
- .vault-sidebar-head strong,.side-caption{font:8px ui-monospace,monospace;color:#999;letter-spacing:.07em}
  .vault-sidebar-head div{display:flex;gap:3px}
+.vault-sidebar-head strong{font:8px ui-monospace,monospace;color:#999;letter-spacing:.07em}
  .vault-sidebar-head button,.vault-root button{width:25px;height:25px;border:0;background:white;color:#888}
  .vault-sidebar-head button:hover,.vault-root button:hover{background:#fff0f1;color:#c52b39}
  .vault-sidebar-head button:disabled{opacity:.3;cursor:not-allowed}
- .quick-access{padding:9px 7px;border-bottom:1px solid #efeee9;max-height:168px;overflow:auto}
- .side-caption{display:flex;justify-content:space-between;padding:0 5px 7px}
- .side-caption span{color:#d0aaa9}
- .quick-doc{display:flex;align-items:center;gap:2px;height:27px}
- .quick-doc>button:first-child{display:flex;align-items:center;gap:7px;flex:1;min-width:0;height:26px;padding:0 5px;border:0;background:white;text-align:left;color:#777;font-size:9px}
- .quick-doc>button:first-child:hover,.quick-doc>button:first-child.chosen{background:#fff1f2;color:#b51f2d}
- .quick-doc i{font:7px ui-monospace,monospace;color:#c55b64;min-width:24px}
- .quick-doc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- .quick-close,.tab-close{width:22px;height:22px;border:0;background:transparent;color:#aaa;font-size:14px}
- .quick-close:hover,.tab-close:hover{color:#c52b39;background:#fff1f2}
  .vault-root{display:flex;align-items:center;gap:7px;padding:9px 10px;font-size:9px;color:#666;border-bottom:1px solid #f0efeb}
  .vault-root span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
  .vault-tree{overflow:auto;padding:7px 0;flex:1;min-height:0}
@@ -457,12 +447,6 @@
  .vault-empty p,.vault-welcome p{font-size:9px;line-height:1.7}
  .vault-empty button,.vault-welcome button{margin-top:9px;padding:9px 13px;background:#222;color:white;border:0;font-size:9px}
  .vault-editor{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
- .document-tabs{height:37px;min-height:37px;display:flex;align-items:stretch;gap:2px;padding:4px 6px 0;background:#f8f7f4;border-bottom:1px solid #efeee9;overflow-x:auto}
- .document-tab{display:flex;align-items:center;max-width:190px;min-width:95px;border:1px solid #eae8e3;border-bottom:0;background:#f2f1ed}
- .document-tab.active{background:#fff;border-top:2px solid #e52d3d}
- .tab-open{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:31px;padding:0 7px;border:0;background:transparent;text-align:left;font-size:9px;color:#666}
- .tab-open i{font:7px ui-monospace,monospace;color:#c65a62;flex:0 0 auto}
- .tab-open span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .document-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;border-bottom:1px solid #efeee9}
  .document-head>div:first-child{display:flex;flex-direction:column;gap:4px;min-width:0}
  .document-head strong{font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
