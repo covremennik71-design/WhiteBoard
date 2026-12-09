@@ -11,8 +11,6 @@ export type ShortcutAction =
   | "tool:draw"
   | "tool:erase"
   | "tool:note"
-  | "tool:rect"
-  | "tool:para"
   | "tool:text"
   | "tool:line";
 
@@ -44,8 +42,6 @@ export function keyboardAction(
     case "KeyB": return "tool:draw";
     case "KeyE": return "tool:erase";
     case "KeyN": return "tool:note";
-    case "KeyR": return "tool:rect";
-    case "KeyP": return "tool:para";
     case "KeyT": return "tool:text";
     case "KeyL": return "tool:line";
     case "Delete":
