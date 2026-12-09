@@ -311,7 +311,6 @@ export function toSvg(items: Item[]): string {
         points = [[item.x + inset, item.y], [item.x + item.width - inset, item.y], [item.x + item.width, item.y + item.height], [item.x, item.y + item.height]];
       } else {
         const count = item.type === "hexagon" ? 6 : 8;
-        const cut = Math.min(item.width, item.height) * (item.type === "hexagon" ? 0.25 : 0.28);
         points = Array.from({ length: count }, (_, index) => {
           const angle = -Math.PI / 2 + index * Math.PI * 2 / count;
           return [item.x + item.width / 2 + Math.cos(angle) * (item.width / 2), item.y + item.height / 2 + Math.sin(angle) * (item.height / 2)] as [number, number];
