@@ -14,7 +14,7 @@ describe("board model", () => {
   });
 
   it("creates every tool type inside the canvas bounds", () => {
-    const types = ["note", "rect", "para", "text", "line"] as const;
+    const types = ["note", "rect", "para", "square", "trapezoid", "hexagon", "octagon", "text", "line"] as const;
     for (const type of types) {
       const item = createItem(type, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
       expect(item.x).toBeGreaterThanOrEqual(0);
@@ -22,6 +22,18 @@ describe("board model", () => {
       expect(item.x + item.width).toBeLessThanOrEqual(WIDTH);
       expect(item.y + item.height).toBeLessThanOrEqual(HEIGHT);
     }
+  });
+
+  it("creates and validates all available geometric shapes", () => {
+    const types = ["rect", "square", "para", "trapezoid", "hexagon", "octagon"] as const;
+    for (const type of types) {
+      const item = createItem(type, 120, 140);
+      expect(item.type).toBe(type);
+      expect(validate([item])).toEqual([item]);
+    }
+    const svg = toSvg(types.map((type, index) => ({ ...createItem(type, 40 + index * 180, 80), id: "shape-" + type })));
+    expect((svg.match(/<polygon/g) ?? []).length).toBe(4);
+    expect(svg).toContain('fill="#e52d3d"');
   });
 
   it("creates a bounded, serializable freehand stroke with brush settings", () => {
