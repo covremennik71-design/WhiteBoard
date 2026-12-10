@@ -204,7 +204,12 @@ test("migrates existing board data to the renamed app storage namespace",async({
 });
 
 test("adds a rectangle from an inner canvas layer, edits it and clamps inspector geometry", async ({ page }) => {
-  await page.getByRole("button", { name: "Прямоугольник" }).click();
+  await page.getByRole("button", { name: "Создать заметку" }).click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveCount(6);
+  for (const shape of ["Прямоугольник", "Квадрат", "Параллелограмм", "Трапеция", "Шестиугольник", "Восьмиугольник"]) {
+    await expect(page.getByRole("menuitem", { name: shape })).toBeVisible();
+  }
+  await page.getByRole("menuitem", { name: "Прямоугольник" }).click();
   await page.locator(".grid").evaluate((layer) => {
     const board = layer.parentElement!;
     const bounds = board.getBoundingClientRect();
@@ -284,7 +289,8 @@ test("resolves physical shortcuts when the active layout produces different char
 });
 
 test("maps Mouse 5 and Mouse 6 side buttons to undo and redo", async ({ page }) => {
-  await page.getByRole("button", { name: "Прямоугольник" }).click();
+  await page.getByRole("button", { name: "Создать заметку" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Прямоугольник" }).click();
   await page.locator(".board").click({ position: { x: 760, y: 590 } });
   await expect(page.locator(".object")).toHaveCount(7);
 
@@ -313,7 +319,7 @@ test("maps Mouse 5 and Mouse 6 side buttons to undo and redo", async ({ page }) 
 test("shows the keyboard shortcuts dialog", async ({ page }) => {
   await page.getByRole("button", { name: "Горячие клавиши" }).click();
   await expect(page.getByRole("dialog", { name: "Горячие клавиши" })).toBeVisible();
-  await expect(page.getByText("Параллелограмм", { exact: true })).toBeVisible();
+  await expect(page.getByText("Меню фигур", { exact: true })).toBeVisible();
 });
 
 

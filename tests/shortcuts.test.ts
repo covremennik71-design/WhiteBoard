@@ -28,7 +28,8 @@ describe("layout-independent keyboard shortcuts", () => {
   });
 
   it("supports editing and tool shortcuts without modifier keys", () => {
-    expect(keyboardAction({ code: "KeyP", ctrlKey: false, metaKey: false, shiftKey: false })).toBe("tool:para");
+    expect(keyboardAction({ code: "KeyP", ctrlKey: false, metaKey: false, shiftKey: false })).toBeNull();
+    expect(keyboardAction({ code: "KeyR", ctrlKey: false, metaKey: false, shiftKey: false })).toBeNull();
     expect(keyboardAction({ code: "KeyT", ctrlKey: false, metaKey: false, shiftKey: false })).toBe("tool:text");
     expect(keyboardAction({ code: "Delete", ctrlKey: false, metaKey: false, shiftKey: false })).toBe("delete");
     expect(keyboardAction({ code: "Escape", ctrlKey: false, metaKey: false, shiftKey: false })).toBe("deselect");

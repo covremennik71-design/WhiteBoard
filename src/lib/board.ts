@@ -4,7 +4,7 @@ export const MAX_ITEMS = 2000;
 export const MAX_TEXT_LENGTH = 12000;
 
 export type StickerFileKind = "markdown" | "text" | "image" | "pdf";
-export type Kind = "note" | "rect" | "para" | "text" | "line" | "stroke" | "image" | "sticker";
+export type Kind = "note" | "rect" | "para" | "square" | "trapezoid" | "hexagon" | "octagon" | "text" | "line" | "stroke" | "image" | "sticker";
 export type BrushKind = "pencil" | "marker" | "highlighter";
 export interface StrokePoint { x: number; y: number; }
 export const MAX_STROKE_POINTS = 1200;
@@ -35,7 +35,7 @@ export interface Item {
 }
 
 export const COLORS = ["#e52d3d", "#f5c7c9", "#f6eee6", "#202020", "#ffffff"] as const;
-const KINDS = new Set<Kind>(["note", "rect", "para", "text", "line", "stroke", "image", "sticker"]);
+const KINDS = new Set<Kind>(["note", "rect", "para", "square", "trapezoid", "hexagon", "octagon", "text", "line", "stroke", "image", "sticker"]);
 
 export function createId(): string {
   return globalThis.crypto?.randomUUID?.()
@@ -46,15 +46,21 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-export function createItem(type: Exclude<Kind, "stroke" | "image" | "sticker">, x: number, y: number): Item {
+export type CanvasItemKind = Exclude<Kind, "stroke" | "image" | "sticker">;
+
+export function createItem(type: CanvasItemKind, x: number, y: number): Item {
   if (!Number.isFinite(x) || !Number.isFinite(y)) {
     throw new RangeError("Item coordinates must be finite numbers.");
   }
 
-  const sizes: Record<Exclude<Kind, "stroke" | "image" | "sticker">, [number, number, string, string]> = {
+  const sizes: Record<CanvasItemKind, [number, number, string, string]> = {
     note: [270, 206, "#f6eee6", "Новая заметка\n\nДобавьте мысль или задачу."],
-    rect: [330, 178, "#e52d3d", "НОВОЕ НАПРАВЛЕНИЕ"],
-    para: [390, 170, "#f5c7c9", "ИДЕЯ / КОНЦЕПЦИЯ"],
+    rect: [330, 178, "#e52d3d", "ПРЯМОУГОЛЬНИК"],
+    para: [390, 170, "#f5c7c9", "ПАРАЛЛЕЛОГРАММ"],
+    square: [210, 210, "#f6eee6", "КВАДРАТ"],
+    trapezoid: [300, 190, "#f5c7c9", "ТРАПЕЦИЯ"],
+    hexagon: [220, 200, "#e52d3d", "ШЕСТИУГОЛЬНИК"],
+    octagon: [220, 200, "#f6eee6", "ВОСЬМИУГОЛЬНИК"],
     text: [350, 88, "transparent", "Новый заголовок"],
     line: [280, 4, "#e52d3d", ""]
   };
@@ -295,16 +301,27 @@ export function toSvg(items: Item[]): string {
         (item.x + item.width) + '" y2="' + (item.y + item.height) +
         '" stroke="' + item.color + '" stroke-width="4"/>';
     }
-    if (item.type === "para") {
-      const inset = Math.min(42, item.width * 0.13);
-      return '<polygon points="' + (item.x + inset) + "," + item.y + " " +
-        (item.x + item.width) + "," + item.y + " " +
-        (item.x + item.width - inset) + "," + (item.y + item.height) + " " +
-        item.x + "," + (item.y + item.height) + '" fill="' + item.color + '"/>' + text;
+    if (["para", "trapezoid", "hexagon", "octagon"].includes(item.type)) {
+      let points: Array<[number, number]>;
+      if (item.type === "para") {
+        const inset = Math.min(42, item.width * 0.13);
+        points = [[item.x + inset, item.y], [item.x + item.width, item.y], [item.x + item.width - inset, item.y + item.height], [item.x, item.y + item.height]];
+      } else if (item.type === "trapezoid") {
+        const inset = Math.min(item.width * 0.22, item.height * 0.65);
+        points = [[item.x + inset, item.y], [item.x + item.width - inset, item.y], [item.x + item.width, item.y + item.height], [item.x, item.y + item.height]];
+      } else {
+        const count = item.type === "hexagon" ? 6 : 8;
+        points = Array.from({ length: count }, (_, index) => {
+          const angle = -Math.PI / 2 + index * Math.PI * 2 / count;
+          return [item.x + item.width / 2 + Math.cos(angle) * (item.width / 2), item.y + item.height / 2 + Math.sin(angle) * (item.height / 2)] as [number, number];
+        });
+        if (item.type === "octagon") { const cut = Math.min(item.width, item.height) * 0.28; points = [[item.x+cut,item.y],[item.x+item.width-cut,item.y],[item.x+item.width,item.y+cut],[item.x+item.width,item.y+item.height-cut],[item.x+item.width-cut,item.y+item.height],[item.x+cut,item.y+item.height],[item.x,item.y+item.height-cut],[item.x,item.y+cut]]; }
+      }
+      return '<polygon points="' + points.map(point => point.join(",")).join(" ") + '" fill="' + item.color + '"/>' + text;
     }
     if (item.type === "text") return text;
-    return '<rect x="' + item.x + '" y="' + item.y + '" width="' +
-      item.width + '" height="' + item.height + '" fill="' + item.color + '"/>' + text;
+    if (item.type === "square" || item.type === "rect") return '<rect x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" fill="' + item.color + '"/>' + text;
+    return '<rect x="' + item.x + '" y="' + item.y + '" width="' + item.width + '" height="' + item.height + '" fill="' + item.color + '"/>' + text;
   }).join("\n");
 
   return '<?xml version="1.0" encoding="UTF-8"?>\n' +
